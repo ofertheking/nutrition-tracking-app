@@ -132,7 +132,9 @@
     INDEX = buildIndex(myFoods);
     const text = cleanText(raw || '');
     const items = [];
-    for (const line of splitLines(text)) {
+    const lines = splitLines(text);
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
       if (line.length > 160) continue;               // a paragraph, not an ingredient
       if (MACRO_LINE.test(line)) continue;           // "45g protein", "Calories: 500"
       const lower = line.toLowerCase();
@@ -141,7 +143,8 @@
       if (INSTRUCTION.test(lower) && !(q && q.index < 4)) continue;
       if (!q) {
         // no amount: keep free stuff (salt, spices) and very short ingredient-looking lines
-        if (hit && (hit.item.free || lower.split(' ').length <= 3)) {
+        // (the first line is usually the title, e.g. "Anabolic brownies", so it never counts without an amount)
+        if (hit && (hit.item.free || (li > 0 && lower.split(' ').length <= 3))) {
           items.push(makeItem(line, hit, hit.item.free ? 0 : 1, 'pc', !hit.item.free));
         }
         continue;

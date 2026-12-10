@@ -274,3 +274,12 @@ input, textarea, .note-body { -webkit-user-select: text; user-select: text; }
 .entry { cursor: pointer; }
 .copybtn { background: transparent; border: 1px dashed var(--line); color: var(--muted); font-weight: 700; font-size: 13px; border-radius: 12px; padding: 8px 10px; margin-top: 8px; width: 100%; }
 .he { direction: rtl; unicode-bidi: plaintext; }
+
+/* category tiles */
+.catgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.catbtn { text-align: left; padding: 14px; border-radius: 18px; display: flex; flex-direction: column; gap: 2px; min-height: 104px;
+  background: linear-gradient(150deg, hsl(var(--h) 55% 28% / .55), hsl(calc(var(--h) + 50) 55% 18% / .45)), var(--card); border: 1px solid rgba(255,255,255,.05); }
+.catbtn .ce { font-size: 30px; margin-bottom: 4px; }
+.catbtn b { font-size: 14.5px; line-height: 1.2; }
+.catbtn span:last-child { color: var(--muted); font-size: 12px; }
+.ghost:disabled { opacity: .6; }

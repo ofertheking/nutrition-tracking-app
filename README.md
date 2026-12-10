@@ -5,7 +5,7 @@ A personal calorie and macro tracker that installs on your phone like an app. No
 ## Features
 
 - **Today:** animated calorie ring, protein/carb/fat bars, a 7-day chart, a logging streak, and confetti when you hit your protein goal
-- **Food search:** your saved foods, about 240 built-in foods (including Israeli staples, with Hebrew names too), and millions of products online (Open Food Facts)
+- **Food search:** your saved foods, 451 built-in foods in 15 categories, which you can browse under Food → All foods (including Israeli staples, prepared meals, Hanukkah food and drinks, with Hebrew names too), and millions of products online (Open Food Facts)
 - **Barcode scanner:** scan packaged food with the camera, or type the barcode
 - **My meals:** recipes made of ingredients. Set how many servings a recipe makes, then log a serving in one tap. Comes with the Protein Brick, Protein Oats and a Chicken Rice Bowl
 - **Import from video:** paste a TikTok link (or share it to the app on Android) and it reads the caption, finds the ingredients and amounts, and adds up the macros. For Instagram, paste the caption text

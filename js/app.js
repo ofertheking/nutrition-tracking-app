@@ -11,6 +11,11 @@
   const DB = window.FOOD_DB || [];
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const dbFind = n => DB.find(d => d.n === n);
+  const CAT_EMOJI = { 'Meat & fish': '🍗', 'Dairy & eggs': '🥚', 'Protein & supplements': '💪', 'Bread, grains & pasta': '🍞',
+    'Prepared meals': '🍲', 'Israeli & Middle Eastern': '🧆', 'Fruit': '🍎', 'Vegetables': '🥦', 'Legumes': '🫘', 'Nuts & seeds': '🌰',
+    'Snacks & sweets': '🍫', 'Drinks': '🥤', 'Sauces & oils': '🫙', 'Baking & sweeteners': '🍯', 'Spices & extras': '🧂' };
+  const CATS = Object.keys(CAT_EMOJI).filter(c => DB.some(d => d.cat === c));
+  const dbMatch = (d, ql) => d.n.toLowerCase().includes(ql) || d.a.some(a => a.includes(ql));
 
   function dbIngredient(name, grams) {
     const d = dbFind(name);
@@ -523,18 +528,22 @@
   function renderSearch(pane, { onPick }) {
     pane.innerHTML = `<div class="searchbar"><input id="fs" placeholder="Search foods" autocomplete="off" enterkeyhint="search"></div><div id="fl"></div>`;
     const fl = pane.querySelector('#fl'), input = pane.querySelector('#fs');
-    let lookup = new Map();
+    let lookup = new Map(), cat = null;
     const draw = q => {
       const ql = q.trim().toLowerCase();
       lookup = new Map();
-      const mine = [...state.foods].filter(f => f.name.toLowerCase().includes(ql))
-        .sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name)).slice(0, ql ? 30 : 12);
+      const catChips = `<div class="section-label">Browse all ${DB.length} foods</div><div class="chips" style="margin-top:6px">${CATS.map(c =>
+        `<button class="chip ${c === cat ? 'on' : ''}" data-cat="${esc(c)}">${CAT_EMOJI[c]} ${esc(c)}</button>`).join('')}</div>`;
+      const mine = cat ? [] : [...state.foods].filter(f => f.name.toLowerCase().includes(ql))
+        .sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name)).slice(0, ql ? 30 : 8);
       const mineNames = new Set(mine.map(f => f.name.toLowerCase()));
-      const common = ql ? DB.filter(d => !mineNames.has(d.n.toLowerCase()) && (d.n.toLowerCase().includes(ql) || d.a.some(a => a.includes(ql)))).slice(0, 25) : [];
+      const common = cat ? DB.filter(d => d.cat === cat && (!ql || dbMatch(d, ql))).sort((a, b) => a.n.localeCompare(b.n))
+        : ql ? DB.filter(d => !mineNames.has(d.n.toLowerCase()) && dbMatch(d, ql)).slice(0, 40) : [];
       const row = (key, food) => { lookup.set(key, food); return `<button class="foodrow" data-k="${key}"><div class="left">${tile(food)}<div style="min-width:0"><div class="name">${esc(food.name)}</div><div class="sub">${foodSub(food)}</div></div></div><span class="chev">›</span></button>`; };
       let html = '';
       if (mine.length) html += `<div class="section-label">${ql ? 'My foods' : 'Recent & saved'}</div>` + mine.map(f => row('m' + f.id, fromMine(f))).join('');
-      if (common.length) html += `<div class="section-label">Common foods</div>` + common.map((d, i) => row('d' + i, fromDb(d))).join('');
+      if (!ql || cat) html = catChips + html;
+      if (common.length) html += `<div class="section-label">${cat ? esc(cat) : 'Common foods'}</div>` + common.map((d, i) => row('d' + i, fromDb(d))).join('');
       if (ql.length >= 2) html += `<button class="online-btn" id="onl"><span style="font-size:22px">🌍</span><div>Search online for "${esc(q.trim())}"<div class="sub" style="color:var(--muted);font-weight:500;font-size:12.5px">Millions of products from Open Food Facts</div></div></button><div id="onlres"></div>`;
       if (!html) html = `<div class="empty" style="padding:16px 4px">Type to search your foods, common foods, or online.</div>`;
       fl.innerHTML = html;
@@ -554,7 +563,11 @@
     draw('');
     input.oninput = e => draw(e.target.value);
     input.onkeydown = e => { if (e.key === 'Enter' && input.value.trim().length >= 2) online(input.value.trim()); };
-    fl.onclick = e => { const b = e.target.closest('[data-k]'); if (b && lookup.has(b.dataset.k)) onPick(lookup.get(b.dataset.k)); };
+    fl.onclick = e => {
+      const c = e.target.closest('[data-cat]');
+      if (c) { cat = cat === c.dataset.cat ? null : c.dataset.cat; draw(input.value); return; }
+      const b = e.target.closest('[data-k]'); if (b && lookup.has(b.dataset.k)) onPick(lookup.get(b.dataset.k));
+    };
     setTimeout(() => input.focus({ preventScroll: true }), 350);
     return null;
   }
@@ -1001,10 +1014,23 @@
   // =====================================================================
   //  FOOD tab
   // =====================================================================
-  let segment = 'meals';
+  let segment = 'meals', allCat = null;
   function renderFoods() {
     $('#foodSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.seg === segment));
-    const q = ($('#foodSearch2').value || '').toLowerCase();
+    const q = ($('#foodSearch2').value || '').trim().toLowerCase();
+    if (segment === 'all') {
+      if (!q && !allCat) {
+        $('#foodList').innerHTML = `<p class="hint" style="margin-top:4px">${DB.length} foods built in. Tap a category, or search above.</p><div class="catgrid stagger">` +
+          CATS.map(c => `<button class="catbtn" data-cat="${esc(c)}" style="--h:${hue(c)}"><span class="ce">${CAT_EMOJI[c]}</span><b>${esc(c)}</b><span>${DB.filter(d => d.cat === c).length} foods</span></button>`).join('') + '</div>';
+        return;
+      }
+      const list = DB.map((d, i) => [d, i]).filter(([d]) => (!allCat || d.cat === allCat) && (!q || dbMatch(d, q))).sort((a, b) => a[0].n.localeCompare(b[0].n));
+      $('#foodList').innerHTML = (allCat ? `<button class="chip on" data-allback style="margin:4px 0 6px">‹ ${CAT_EMOJI[allCat]} ${esc(allCat)}</button>` : '') +
+        `<div class="card" style="padding:2px 14px">` + (list.length ? list.slice(0, 200).map(([d, i]) => `
+        <button class="foodrow" data-db="${i}"><div class="left">${tile({ name: d.n, e: d.e })}<div style="min-width:0"><div class="name">${esc(d.n)}</div><div class="sub">${foodSub(fromDb(d))}</div></div></div><span class="chev">›</span></button>`).join('')
+        : `<div class="empty" style="padding:14px 4px">No built-in food matches. Try the online search when adding food.</div>`) + `</div>`;
+      return;
+    }
     if (segment === 'meals') {
       const list = [...state.recipes].filter(r => r.name.toLowerCase().includes(q)).sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name));
       $('#foodList').innerHTML = `<div class="stagger">` + (list.length ? list.map(r => `
@@ -1021,10 +1047,23 @@
   $('#foodSeg').onclick = e => { const b = e.target.closest('[data-seg]'); if (b) { segment = b.dataset.seg; renderFoods(); } };
   $('#foodSearch2').oninput = renderFoods;
   $('#foodList').onclick = e => {
+    const c = e.target.closest('[data-cat]'); if (c) { allCat = c.dataset.cat; renderFoods(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (e.target.closest('[data-allback]')) { allCat = null; renderFoods(); return; }
+    const dbb = e.target.closest('[data-db]'); if (dbb) return openDbFood(DB[+dbb.dataset.db]);
     const r = e.target.closest('[data-recipe]'); if (r) return openRecipeEditor(r.dataset.recipe);
     const f = e.target.closest('[data-edit]'); if (f) Sheet.open('Edit food', p => renderFoodEditor(p, f.dataset.edit));
   };
   $('#newBtn').onclick = () => segment === 'meals' ? openRecipeEditor(null) : Sheet.open('New food', p => renderFoodEditor(p, null));
+  function openDbFood(d) {
+    const food = fromDb(d), meal = defaultMeal();
+    Sheet.open(`${CAT_EMOJI[d.cat] || ''} ${d.cat}`, pane => {
+      renderAmount(pane, food, { cta: `Add to ${meal}`, onDone: res => logEntry(meal, food, res) });
+      const saved = state.foods.some(f => f.name.toLowerCase() === d.n.toLowerCase());
+      pane.insertAdjacentHTML('beforeend', `<button class="ghost" id="savemine" ${saved ? 'disabled' : ''}>${saved ? '⭐ Already in My foods' : '⭐ Save to My foods'}</button>`);
+      pane.querySelector('#savemine').onclick = e => { upsertFood(food); save(); renderFoods(); e.target.textContent = '⭐ Saved to My foods'; e.target.disabled = true; toast('Saved to My foods ⭐'); };
+      return null;
+    });
+  }
   $('#importHero').onclick = () => openImport();
   $('#scanTab').onclick = () => openAdd(defaultMeal(), 'scan');
 
