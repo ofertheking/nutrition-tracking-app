@@ -664,24 +664,31 @@
     return zxingLoading;
   }
 
-  async function startCamera(video, onCode) {
-    const constraints = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+  // One camera stream shared by every scan. Keeping it open for a couple of minutes after you close the
+  // scanner means the phone doesn't ask for camera permission again on every scan (iPhone home-screen apps
+  // forget the permission as soon as the camera is turned off).
+  const Cam = {
+    stream: null, timer: null,
+    async get() {
+      clearTimeout(this.timer);
+      if (this.stream && this.stream.getVideoTracks().some(t => t.readyState === 'live')) return this.stream;
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      return this.stream;
+    },
+    release(ms = 120000) { clearTimeout(this.timer); this.timer = setTimeout(() => this.stop(), ms); },
+    stop() { clearTimeout(this.timer); if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; } },
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Cam.stop(); });
+
+  async function makeDecoder() {
     if ('BarcodeDetector' in window) {
       try {
         const supported = await window.BarcodeDetector.getSupportedFormats();
         const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'].filter(f => supported.includes(f));
         if (formats.length) {
           const det = new window.BarcodeDetector({ formats });
-          const stream = await navigator.mediaDevices.getUserMedia(constraints);
-          video.srcObject = stream; await video.play();
-          let stopped = false;
-          const loop = async () => {
-            if (stopped) return;
-            try { const codes = await det.detect(video); if (codes.length) { onCode(codes[0].rawValue); return; } } catch (e) { /* frame not ready */ }
-            setTimeout(loop, 160);
-          };
-          loop();
-          return () => { stopped = true; stream.getTracks().forEach(t => t.stop()); };
+          return async video => { const codes = await det.detect(video); return codes.length ? codes[0].rawValue : null; };
         }
       } catch (e) { /* fall back to ZXing */ }
     }
@@ -689,10 +696,37 @@
     const Z = window.ZXing;
     const hints = new Map();
     hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128]);
-    const reader = new Z.BrowserMultiFormatReader(hints, 250);
-    let done = false;
-    await reader.decodeFromConstraints(constraints, video, result => { if (result && !done) { done = true; onCode(result.getText()); } });
-    return () => { try { reader.reset(); } catch (e) { /* already stopped */ } };
+    const reader = new Z.MultiFormatReader();
+    reader.setHints(hints);
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    return async video => {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return null;
+      // only look at the middle band of the picture, where the scan frame is
+      const sy = vh * 0.25, sh = vh * 0.5, scale = Math.min(1, 960 / vw);
+      canvas.width = Math.round(vw * scale); canvas.height = Math.round(sh * scale);
+      ctx.drawImage(video, 0, sy, vw, sh, 0, 0, canvas.width, canvas.height);
+      try {
+        const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
+        return reader.decodeWithState(bmp).getText();
+      } catch (e) { return null; } // no barcode in this frame
+    };
+  }
+
+  async function startCamera(video, onCode) {
+    const stream = await Cam.get();
+    video.srcObject = stream;
+    await video.play();
+    const decode = await makeDecoder();
+    let stopped = false;
+    const loop = async () => {
+      if (stopped) return;
+      try { const code = await decode(video); if (code) { stopped = true; onCode(code); return; } } catch (e) { /* frame not ready */ }
+      setTimeout(loop, 140);
+    };
+    loop();
+    return () => { stopped = true; video.srcObject = null; Cam.release(); };
   }
 
   function renderScanner(pane, { onFood }) {

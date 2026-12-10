@@ -1,6 +1,6 @@
 // Offline support: the app's own files come from cache and update in the background.
 // Online lookups (Open Food Facts, TikTok) always go straight to the network.
-const CACHE = 'macros-v4';
+const CACHE = 'macros-v5';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/foods-db.js', './js/foods-db-more.js', './js/foods-db-extra.js', './js/parser.js', './js/app.js', './vendor/zxing.min.js',
