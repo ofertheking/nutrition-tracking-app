@@ -190,6 +190,12 @@
     return { kcal: t.kcal / s, p: t.p / s, c: t.c / s, f: t.f / s };
   }
   function recipeAsFood(r) {
+    if (r.cookedG > 0) {
+      // the finished dish was weighed: log it by grams, with "1 serving" as a shortcut
+      const t = recipeTotals(r), k = 100 / r.cookedG;
+      return { src: 'recipe', id: r.id, name: r.name, e: r.e, img: r.img, unit: '100g', servingG: r.cookedG / Math.max(r.servings || 1, 1),
+        kcal: t.kcal * k, p: t.p * k, c: t.c * k, f: t.f * k };
+    }
     const m = perServing(r);
     return { src: 'recipe', id: r.id, name: r.name, e: r.e, img: r.img, unit: 'serving', label: '1 serving', kcal: m.kcal, p: m.p, c: m.c, f: m.f };
   }
@@ -572,45 +578,84 @@
     return null;
   }
 
+  // the ways an amount can be entered for a food that has values per 100 g
+  function unitsFor(food) {
+    const u = [{ id: 'g', label: 'grams', short: 'g', g: 1 }];
+    let cup = food.cup, tbsp = food.tbsp, tsp = food.tsp;
+    if (!cup && tbsp) cup = tbsp * 16;
+    if (!tbsp && cup) tbsp = cup / 16;
+    if (!tsp && tbsp) tsp = tbsp / 3;
+    if (food.servingG) u.push({ id: 'serv', label: 'servings', one: 'serving', g: food.servingG });
+    if (food.pc) u.push({ id: 'pc', label: 'pieces', one: 'piece', g: food.pc });
+    if (food.scoop) u.push({ id: 'scoop', label: 'scoops', one: 'scoop', g: food.scoop });
+    if (cup) u.push({ id: 'cup', label: 'cups', one: 'cup', g: cup });
+    if (tbsp) u.push({ id: 'tbsp', label: 'tablespoons', one: 'tbsp', g: tbsp });
+    if (tsp) u.push({ id: 'tsp', label: 'teaspoons', one: 'tsp', g: tsp });
+    u.push({ id: 'oz', label: 'ounces', one: 'oz', g: 28.35 });
+    return u;
+  }
+  function fmtQty(q) {
+    const w = Math.floor(q), fr = Math.round((q - w) * 100) / 100;
+    if (!fr) return String(w);
+    const sym = { 0.25: '¼', 0.5: '½', 0.75: '¾', 0.33: '⅓', 0.67: '⅔' }[fr];
+    return sym ? (w ? w : '') + sym : String(r1(q));
+  }
+
   function renderAmount(pane, food, { cta, onDone }) {
     const isG = food.unit === '100g';
-    const measures = isG ? [
-      ...(food.servingG ? [{ l: `1 serving · ${r0(food.servingG)} g`, v: food.servingG }] : []),
-      ...(food.pc ? [{ l: `1 piece · ${r0(food.pc)} g`, v: food.pc }, { l: `2 pieces`, v: food.pc * 2 }] : []),
-      ...(food.scoop ? [{ l: `1 scoop · ${food.scoop} g`, v: food.scoop }] : []),
-      ...(food.cup ? [{ l: `1 cup · ${r0(food.cup)} g`, v: food.cup }] : []),
-      ...(food.tbsp ? [{ l: `1 tbsp · ${food.tbsp} g`, v: food.tbsp }] : []),
-      ...[50, 100, 150, 200, 250].map(g => ({ l: `${g} g`, v: g })),
-    ] : [0.5, 1, 1.5, 2, 3].map(x => ({ l: `${x}×`, v: x }));
-    const def = isG ? (food.servingG || food.pc || 100) : 1;
     const editName = food.src === 'off' || HEB.test(food.name);
+    const units = isG ? unitsFor(food) : null;
+    // start with the most natural unit: a serving, a piece, or grams
+    let unit = isG ? (units.find(x => x.id === 'serv') || units.find(x => x.id === 'pc' && food.pc >= 20) || units[0]) : null;
     pane.innerHTML = `
       <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px">${tile(food, 'lg')}
         <div style="min-width:0"><div style="font-weight:800;font-size:17px">${esc(food.name)}</div><div class="hint" style="margin:3px 0 0">${foodSub(food)}</div>
         ${food.orig ? `<div class="hint he" style="margin:3px 0 0">${esc(food.orig)}</div>` : ''}</div></div>
       ${editName ? `<label class="f">Name it in English (saved for next time)</label><input id="nm" value="${esc(food.name)}" autocomplete="off">` : ''}
-      <label class="f">${isG ? 'Amount (grams)' : 'Servings' + (food.label ? ` (1 = ${esc(food.label)})` : '')}</label>
-      <input id="qty" type="number" inputmode="decimal" step="${isG ? 1 : 0.25}" value="${r1(def)}">
-      <div class="chips">${measures.map(m => `<button class="chip" data-q="${m.v}">${esc(m.l)}</button>`).join('')}</div>
+      <label class="f">${isG ? 'Amount' : 'Servings' + (food.label ? ` (1 = ${esc(food.label)})` : '')}</label>
+      <div style="display:flex;gap:10px">
+        <input id="qty" type="number" inputmode="decimal" step="any" style="flex:1">
+        ${isG ? `<select id="unit" style="width:auto;min-width:46%">${units.map(x => `<option value="${x.id}">${x.id === 'g' ? 'grams' : `${x.label} (${r0(x.g)} g)`}</option>`).join('')}</select>` : ''}
+      </div>
+      <div class="chips" id="qchips"></div>
+      <div class="hint" id="gramsHint" style="margin-top:8px"></div>
       <div class="preview" id="pv"></div>
       <button class="primary" id="addIt">${esc(cta)}</button>`;
-    const q = pane.querySelector('#qty');
-    const calc = () => { const v = parseFloat(q.value) || 0, k = isG ? v / 100 : v; return { qty: v, kcal: food.kcal * k, p: food.p * k, c: food.c * k, f: food.f * k }; };
+    const q = pane.querySelector('#qty'), sel = pane.querySelector('#unit');
+    const grams = () => (parseFloat(q.value) || 0) * (isG ? unit.g : 1);
+    const calc = () => { const v = parseFloat(q.value) || 0, k = isG ? grams() / 100 : v; return { qty: isG ? grams() : v, n: v, kcal: food.kcal * k, p: food.p * k, c: food.c * k, f: food.f * k }; };
+    const drawChips = () => {
+      const opts = !isG ? [0.5, 1, 1.5, 2, 3] : unit.id === 'g' ? [50, 100, 150, 200, 250] : unit.id === 'tsp' || unit.id === 'tbsp' ? [0.5, 1, 2, 3, 4] : [0.25, 0.5, 1, 1.5, 2, 3];
+      pane.querySelector('#qchips').innerHTML = opts.map(v => `<button class="chip" data-q="${v}">${!isG ? v + '×' : unit.id === 'g' ? v + ' g' : fmtQty(v) + ' ' + (v <= 1 ? unit.one : unit.label)}</button>`).join('');
+    };
     const pv = () => {
       const m = calc();
       pane.querySelector('#pv').innerHTML = `<div class="pk"><b>${r0(m.kcal)}</b><span>kcal</span></div><div class="pp"><b>${r1(m.p)}</b><span>protein</span></div>
         <div class="pc"><b>${r1(m.c)}</b><span>carbs</span></div><div class="pf"><b>${r1(m.f)}</b><span>fat</span></div>`;
-      pane.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', parseFloat(c.dataset.q) === m.qty));
+      pane.querySelector('#gramsHint').textContent = isG && unit.id !== 'g' && m.n > 0 ? `= ${r0(grams())} g` : '';
+      pane.querySelectorAll('#qchips .chip').forEach(c => c.classList.toggle('on', parseFloat(c.dataset.q) === m.n));
     };
-    pv();
+    if (isG) {
+      sel.value = unit.id;
+      q.value = unit.id === 'g' ? 100 : 1;
+      sel.onchange = () => {
+        const g = grams();
+        unit = units.find(x => x.id === sel.value);
+        q.value = g > 0 ? r1(g / unit.g) : (unit.id === 'g' ? 100 : 1);   // keep the same amount, just in the new unit
+        drawChips(); pv();
+      };
+    } else q.value = 1;
+    drawChips(); pv();
     q.oninput = pv;
-    pane.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { q.value = r1(parseFloat(b.dataset.q)); pv(); });
+    pane.querySelector('#qchips').onclick = e => { const b = e.target.closest('[data-q]'); if (b) { q.value = b.dataset.q; pv(); } };
     pane.querySelector('#addIt').onclick = () => {
       if (editName) { const nv = pane.querySelector('#nm').value.trim(); if (nv) food.name = nv; }
       const m = calc();
       if (!(m.qty > 0)) return toast('Enter an amount');
-      const lbl = food.label || '1 serving';
-      onDone({ ...m, label: isG ? `${r0(m.qty)} g` : lbl === '1 serving' ? `${m.qty} serving${m.qty === 1 ? '' : 's'}` : `${m.qty} × ${lbl}` });
+      let label;
+      if (isG) label = unit.id === 'g' ? `${r0(m.qty)} g` : `${fmtQty(m.n)} ${m.n <= 1 ? unit.one : unit.label} · ${r0(m.qty)} g`;
+      else { const lbl = food.label || '1 serving'; label = lbl === '1 serving' ? `${m.qty} serving${m.qty === 1 ? '' : 's'}` : `${m.qty} × ${lbl}`; }
+      onDone({ ...m, label });
     };
     return null;
   }
@@ -874,16 +919,20 @@
         <div><b>Servings</b><div class="hint" style="margin:2px 0 0">How many portions the whole recipe makes</div></div>
         <div class="stepper"><button id="sMinus">−</button><b id="sv">${draft.servings}</b><button id="sPlus">+</button></div>
       </div>
+      <label class="f">Finished dish weight (optional)</label>
+      <div style="display:flex;gap:10px;align-items:center"><input id="rcg" type="number" inputmode="decimal" placeholder="e.g. 1450" value="${draft.cookedG || ''}"><b style="color:var(--muted)">g</b></div>
+      <p class="hint" style="margin-top:6px">Weigh the whole pot, tray or cake after cooking. Then you can log exactly how many grams you ate.</p>
       <div class="card" style="background:var(--card2);margin-top:14px" id="totCard"></div>
       ${unmatched ? `<div class="hint" style="color:var(--c)">⚠️ ${unmatched} line${unmatched > 1 ? 's' : ''} couldn't be matched. Tap <b>Find</b> to pick the right food, or remove ${unmatched > 1 ? 'them' : 'it'}.</div>` : ''}
       ${guessed ? `<div class="hint">🔸 Amounts marked "guess" were estimated (like "1 cup salsa"). Check them.</div>` : ''}
       <div class="section-label">Ingredients</div>
       <div id="ings"></div>
       <button class="ghost" id="addIng">+ Add ingredient</button>
+      <button class="ghost" id="typeList">📝 Type a list of ingredients</button>
       <label class="f">Notes / steps</label><textarea id="rnotes" placeholder="How to make it" style="min-height:80px">${esc(draft.notes || '')}</textarea>
       ${draft.source ? `<p class="hint">Source: <a href="${esc(draft.source)}" target="_blank" rel="noopener" style="color:var(--accent2)">${esc(draft.source.replace(/^https?:\/\//, '').slice(0, 40))}…</a></p>` : ''}
       <button class="primary" id="rsave">${existing ? 'Save changes' : 'Save meal'}</button>
-      ${existing ? '<button class="ghost" id="rlog">🍽️ Log a serving</button><button class="ghost danger" id="rdel">Delete meal</button>' : ''}`;
+      ${existing ? '<button class="ghost" id="rlog">🍽️ Log this meal</button><button class="ghost" id="rdup">⧉ Duplicate</button><button class="ghost danger" id="rdel">Delete meal</button>' : ''}`;
 
     const drawTotals = () => {
       const t = recipeTotals(draft), ps = perServing(draft);
@@ -896,7 +945,8 @@
       pane.querySelector('#totCard').innerHTML = `
         <div class="donutwrap">${donut(ps)}
           <div style="flex:1;min-width:0"><div class="hint" style="margin:0">Per serving</div><div style="font-size:26px;font-weight:800">${r0(ps.kcal)} <span style="font-size:14px;color:var(--muted)">kcal</span></div>
-            ${pills(ps)}<div class="hint" style="margin-top:6px">Whole recipe: ${r0(t.kcal)} kcal · ${r0(t.p)} g protein</div></div></div>${cmp}`;
+            ${pills(ps)}<div class="hint" style="margin-top:6px">Whole recipe: ${r0(t.kcal)} kcal · ${r0(t.p)} g protein${draft.cookedG > 0
+              ? `<br>Per 100 g cooked: ${r0(t.kcal / draft.cookedG * 100)} kcal · ${r1(t.p / draft.cookedG * 100)} g protein · 1 serving ≈ ${r0(draft.cookedG / draft.servings)} g` : ''}</div></div></div>${cmp}`;
     };
     const drawItems = () => {
       pane.querySelector('#ings').innerHTML = draft.items.length ? draft.items.map((it, i) => {
@@ -911,7 +961,8 @@
     };
     drawTotals(); drawItems();
 
-    const syncFields = () => { draft.name = pane.querySelector('#rn').value; draft.notes = pane.querySelector('#rnotes').value; };
+    const syncFields = () => { draft.name = pane.querySelector('#rn').value; draft.notes = pane.querySelector('#rnotes').value; draft.cookedG = parseFloat(pane.querySelector('#rcg').value) || 0; };
+    pane.querySelector('#rcg').oninput = () => { syncFields(); drawTotals(); };
     pane.querySelector('#rn').oninput = syncFields;
     pane.querySelector('#rnotes').oninput = syncFields;
     pane.querySelectorAll('[data-emo]').forEach(b => b.onclick = () => {
@@ -953,6 +1004,24 @@
       if (fd) pickInto(+fd.dataset.find);
     };
     pane.querySelector('#addIng').onclick = () => pickInto(null);
+    pane.querySelector('#typeList').onclick = () => {
+      syncFields();
+      Sheet.push('📝 Type ingredients', p => {
+        p.innerHTML = `<p class="hint" style="margin-top:0">One per line or separated by commas. Use grams, cups, tbsp, tsp or pieces.</p>
+          <textarea id="tl" placeholder="250g flour&#10;100g butter&#10;2 eggs&#10;1 cup buttermilk&#10;3 tbsp sugar&#10;1 tsp baking powder" style="min-height:220px"></textarea>
+          <button class="primary" id="tlAdd">Add these</button>`;
+        p.querySelector('#tlAdd').onclick = () => {
+          const res = window.RecipeParser.parse('-\n' + p.querySelector('#tl').value, state.foods);
+          if (!res.items.length) return toast('Write amounts like "250g flour" or "2 eggs"');
+          res.items.forEach(pi => draft.items.push(itemFromParsed(pi)));
+          const miss = res.items.filter(pi => !pi.matched).length;
+          toast(`Added ${res.items.length - miss} ingredient${res.items.length - miss === 1 ? '' : 's'}${miss ? ` · ${miss} to check` : ''}`);
+          Sheet.back();
+        };
+        setTimeout(() => p.querySelector('#tl').focus(), 350);
+        return null;
+      });
+    };
 
     pane.querySelector('#rsave').onclick = () => {
       syncFields();
@@ -970,6 +1039,13 @@
         syncFields();
         const meal = defaultMeal();
         Sheet.push(existing.name, p => renderAmount(p, recipeAsFood(existing), { cta: `Add to ${meal}`, onDone: res => logEntry(meal, recipeAsFood(existing), res) }));
+      };
+      pane.querySelector('#rdup').onclick = () => {
+        syncFields();
+        const copy = { ...JSON.parse(JSON.stringify(draft)), id: uid(), name: `${draft.name} (copy)`, lastUsed: Date.now() };
+        copy.items = copy.items.filter(i => !i.unmatched);
+        state.recipes.push(copy); save(); renderFoods(); toast('Duplicated');
+        openRecipeEditor(copy.id);
       };
       pane.querySelector('#rdel').onclick = () => {
         if (!confirmDelete()) return;

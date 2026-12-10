@@ -36,7 +36,7 @@
     { n: 'Lactose-free milk 1%', a: ['lactose free milk', 'lactose-free', 'ללא לקטוז'], e: '🥛', k: 42, p: 3.4, c: 4.8, f: 1, cup: 244 },
     { n: 'Soy milk', a: ['soy milk', 'soya milk', 'חלב סויה'], e: '🥛', k: 43, p: 3.3, c: 2.5, f: 1.8, cup: 243 },
     { n: 'Oat milk', a: ['oat milk', 'חלב שיבולת שועל'], e: '🥛', k: 46, p: 1, c: 6.7, f: 1.5, cup: 240 },
-    { n: 'Leben / eshel', a: ['leben', 'eshel', 'buttermilk', 'לבן', 'אשל'], e: '🥛', k: 55, p: 3.3, c: 4.3, f: 3, cup: 245 },
+    { n: 'Leben / eshel', a: ['leben', 'eshel', 'לבן', 'אשל'], e: '🥛', k: 55, p: 3.3, c: 4.3, f: 3, cup: 245 },
     { n: 'Cooking cream 15%', a: ['cooking cream', 'cream 15%', 'שמנת לבישול'], e: '🥛', k: 160, p: 2.8, c: 4, f: 15, tbsp: 15, cup: 240 },
     { n: 'Whipped cream (sweetened)', a: ['whipped cream', 'קצפת'], e: '🍦', k: 257, p: 3.2, c: 12, f: 22, tbsp: 4 },
     { n: 'Quark / skim curd', a: ['quark', 'skyr curd', 'skim curd'], e: '🧀', k: 67, p: 12, c: 4, f: 0.2, cup: 225 },
@@ -258,5 +258,50 @@
     { n: 'Soy / tamari sauce (low sodium)', a: ['low sodium soy sauce'], e: '🥢', k: 60, p: 8, c: 6, f: 0, tbsp: 16 },
     { n: 'Pickled vegetables', a: ['pickled vegetables', 'turnip pickles', 'לפת'], e: '🥒', k: 20, p: 0.5, c: 4, f: 0.1, pc: 30 },
     { n: 'Capers', a: ['capers', 'צלפים'], e: '🫒', k: 23, p: 2.4, c: 4.9, f: 0.9, tbsp: 9 },
+  ]);
+  add('Baking & sweeteners', [
+    { n: 'Bread flour', a: ['bread flour', 'strong flour', 'קמח לחם'], e: '🌾', k: 361, p: 12, c: 73, f: 1.7, cup: 127 },
+    { n: 'Cake flour', a: ['cake flour', 'pastry flour', 'קמח לעוגות'], e: '🌾', k: 362, p: 8, c: 78, f: 0.9, cup: 114 },
+    { n: 'Self-raising flour', a: ['self raising flour', 'self-rising flour', 'self rising flour', 'קמח תופח'], e: '🌾', k: 354, p: 10, c: 74, f: 1, cup: 125 },
+    { n: 'Semolina', a: ['semolina', 'סולת'], e: '🌾', k: 360, p: 12.7, c: 73, f: 1, cup: 167 },
+    { n: 'Rye flour', a: ['rye flour', 'קמח שיפון'], e: '🌾', k: 325, p: 9, c: 69, f: 2.2, cup: 102 },
+    { n: 'Rice flour', a: ['rice flour', 'קמח אורז'], e: '🌾', k: 366, p: 6, c: 80, f: 1.4, cup: 158 },
+    { n: 'Chickpea flour', a: ['chickpea flour', 'gram flour', 'besan', 'קמח חומוס'], e: '🫘', k: 387, p: 22, c: 58, f: 6.7, cup: 92 },
+    { n: 'Potato starch', a: ['potato starch', 'קמח תפוחי אדמה'], e: '🥔', k: 333, p: 0.1, c: 83, f: 0.1, tbsp: 10 },
+    { n: 'Tapioca starch', a: ['tapioca', 'tapioca starch', 'טפיוקה'], e: '⚪', k: 358, p: 0.2, c: 89, f: 0, tbsp: 8 },
+    { n: 'Matzo meal', a: ['matzo meal', 'matzah meal', 'קמח מצה'], e: '🫓', k: 395, p: 10, c: 84, f: 1.4, cup: 116 },
+    { n: 'Brown sugar', a: ['brown sugar', 'סוכר חום'], e: '🍬', k: 380, p: 0.1, c: 98, f: 0, tbsp: 13.8, tsp: 4.6, cup: 220 },
+    { n: 'Vanilla sugar', a: ['vanilla sugar', 'סוכר וניל'], e: '🍬', k: 390, p: 0, c: 98, f: 0, pc: 10, tsp: 4 },
+    { n: 'Corn syrup / glucose', a: ['corn syrup', 'glucose syrup', 'glucose', 'סירופ תירס'], e: '🍯', k: 286, p: 0, c: 78, f: 0, tbsp: 20 },
+    { n: 'Golden syrup', a: ['golden syrup'], e: '🍯', k: 325, p: 0, c: 81, f: 0, tbsp: 21 },
+    { n: 'Molasses', a: ['molasses', 'treacle', 'מולסה'], e: '🍯', k: 290, p: 0, c: 75, f: 0.1, tbsp: 20 },
+    { n: 'Margarine', a: ['margarine', 'מרגרינה'], e: '🧈', k: 717, p: 0.2, c: 0.7, f: 80, tbsp: 14, cup: 227 },
+    { n: 'Vegetable shortening', a: ['shortening', 'crisco'], e: '🧈', k: 884, p: 0, c: 0, f: 100, tbsp: 12.8, cup: 205 },
+    { n: 'Milk powder (whole)', a: ['milk powder', 'powdered milk', 'אבקת חלב'], e: '🥛', k: 496, p: 26, c: 38, f: 27, tbsp: 7, cup: 128 },
+    { n: 'Skim milk powder', a: ['skim milk powder', 'nonfat dry milk'], e: '🥛', k: 362, p: 36, c: 52, f: 0.8, tbsp: 7, cup: 120 },
+    { n: 'Evaporated milk', a: ['evaporated milk'], e: '🥛', k: 134, p: 6.8, c: 10, f: 7.6, cup: 252, tbsp: 16 },
+    { n: 'Dulce de leche', a: ['dulce de leche', 'milk jam', 'ריבת חלב'], e: '🍮', k: 315, p: 6.8, c: 55, f: 7.4, tbsp: 19 },
+    { n: 'Caramel sauce', a: ['caramel', 'caramel sauce', 'קרמל'], e: '🍮', k: 380, p: 2, c: 70, f: 9, tbsp: 20 },
+    { n: 'Custard powder', a: ['custard powder', 'אבקת רפרפת'], e: '🍮', k: 360, p: 0.5, c: 88, f: 0.5, tbsp: 8 },
+    { n: 'White chocolate', a: ['white chocolate', 'שוקולד לבן'], e: '🍫', k: 539, p: 5.9, c: 59, f: 32, tbsp: 15 },
+    { n: 'Milk chocolate chips', a: ['milk chocolate chips'], e: '🍫', k: 535, p: 7.6, c: 59, f: 30, tbsp: 15 },
+    { n: 'Sprinkles', a: ['sprinkles', 'סוכריות צבעוניות'], e: '🌈', k: 450, p: 1, c: 85, f: 12, tsp: 4 },
+    { n: 'Puff pastry', a: ['puff pastry', 'בצק עלים'], e: '🥐', k: 551, p: 7.4, c: 45, f: 38, pc: 275 },
+    { n: 'Phyllo dough', a: ['phyllo', 'filo', 'fillo', 'בצק פילו'], e: '🥐', k: 299, p: 7, c: 53, f: 6, pc: 19 },
+    { n: 'Shortcrust / pie dough', a: ['pie crust', 'shortcrust', 'pie dough', 'בצק פריך'], e: '🥧', k: 500, p: 6, c: 55, f: 28 },
+    { n: 'Pizza dough', a: ['pizza dough', 'בצק פיצה'], e: '🍕', k: 250, p: 8, c: 48, f: 3 },
+    { n: 'Cream of tartar', a: ['cream of tartar'], e: '⚪', k: 0, p: 0, c: 0, f: 0, free: true },
+    { n: 'Food coloring', a: ['food coloring', 'food colouring', 'צבע מאכל'], e: '🎨', k: 0, p: 0, c: 0, f: 0, free: true },
+    { n: 'Agar agar', a: ['agar', 'agar agar', 'אגר אגר'], e: '⚪', k: 0, p: 0, c: 0, f: 0, free: true },
+  ]);
+
+  add('Dairy & eggs', [
+    { n: 'Buttermilk', a: ['buttermilk', 'רויון'], e: '🥛', k: 40, p: 3.3, c: 4.8, f: 0.9, cup: 245, tbsp: 15 },
+    { n: 'Salted butter', a: ['salted butter', 'חמאה מלוחה'], e: '🧈', k: 717, p: 0.9, c: 0.1, f: 81, tbsp: 14, cup: 227, pc: 100 },
+  ]);
+
+  add('Vegetables', [
+    { n: 'Shallot', a: ['shallot', 'shallots', 'שאלוט'], e: '🧅', k: 72, p: 2.5, c: 17, f: 0.1, pc: 30 },
+    { n: 'Chives', a: ['chives', 'עירית'], e: '🌿', k: 30, p: 3.3, c: 4.4, f: 0.7, tbsp: 3 },
   ]);
 })();
