@@ -1,6 +1,11 @@
-// Offline support: serve the app shell from cache, update it in the background.
-const CACHE = 'macros-v1';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+// Offline support: the app's own files come from cache and update in the background.
+// Online lookups (Open Food Facts, TikTok) always go straight to the network.
+const CACHE = 'macros-v2';
+const FILES = [
+  './', './index.html', './manifest.webmanifest', './css/app.css',
+  './js/foods-db.js', './js/parser.js', './js/app.js', './vendor/zxing.min.js',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -15,15 +20,15 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // shared links arrive as ./?text=...; serve the cached app shell for them
+  const key = url.pathname.endsWith('/') ? new Request(url.origin + url.pathname) : e.request;
   e.respondWith(
-    caches.match(e.request).then(cached => {
+    caches.match(key).then(cached => {
       const network = fetch(e.request)
         .then(res => {
-          if (res.ok && new URL(e.request.url).origin === location.origin) {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(e.request, copy));
-          }
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(key, copy)); }
           return res;
         })
         .catch(() => cached);
