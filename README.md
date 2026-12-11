@@ -5,11 +5,12 @@ A personal calorie and macro tracker that installs on your phone like an app. No
 ## Features
 
 - **Today:** animated calorie ring, protein/carb/fat bars, a 7-day chart, a logging streak, and confetti when you hit your protein goal
-- **Food search:** your saved foods, 488 built-in foods in 15 categories, which you can browse under Food → All foods (including Israeli staples, prepared meals, Hanukkah food and drinks, with Hebrew names too), and millions of products online (Open Food Facts)
-- **Barcode scanner:** scan packaged food with the camera, or type the barcode
+- **Food search:** your saved foods, 621 built-in foods in 15 categories, which you can browse under Food → All foods (including Israeli staples, prepared meals, Hanukkah food and drinks, with Hebrew names too), and millions of products online (Open Food Facts)
+- **Barcode scanner:** scan packaged food with the camera, or type the barcode. On any built-in food or meal ingredient, **Scan your brand** swaps the generic values for your exact product's label, keeping your amount
 - **My meals:** recipes made of ingredients. Set how many servings a recipe makes, then log a serving in one tap. Comes with the Protein Brick, Protein Oats and a Chicken Rice Bowl
 - **Import from video:** paste a TikTok link (or share it to the app on Android) and it reads the caption, finds the ingredients and amounts, and adds up the macros. For Instagram, paste the caption text
 - **Cooking & baking:** enter amounts in grams, cups, tbsp, tsp, pieces or ounces; type a whole ingredient list at once; weigh the finished dish and log exactly how many grams you ate; duplicate meals
+- **Log again** row for one-tap repeats, **Undo** after removing food, Israeli products first in online search
 - **Edit anything:** tap a logged food to change the amount, move it to another meal, or add it again. Empty meals offer "Copy yesterday's"
 - **Water tracker** and a **note for each day**
 - **Notes tab:** pinned notes for plans, PRs, recipes to try, plus all your daily notes in one place

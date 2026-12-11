@@ -134,9 +134,23 @@
     return `${r0(f.kcal)} kcal · ${r1(f.p)}P ${r1(f.c)}C ${r1(f.f)}F · ${esc(per)}`;
   }
   let toastT;
-  function toast(msg) {
-    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
+  function toast(msg, action) {
+    const t = $('#toast');
+    t.classList.toggle('act', !!action);
+    if (action) {
+      t.innerHTML = `<span>${esc(msg)}</span><button>${esc(action.label)}</button>`;
+      t.querySelector('button').onclick = () => { t.classList.remove('show'); action.fn(); };
+    } else t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), action ? 4500 : 2200);
+  }
+  // remove an entry with a chance to undo
+  function removeEntry(k, id) {
+    const d = day(k), idx = d.entries.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const [gone] = d.entries.splice(idx, 1);
+    save(); renderToday();
+    toast(`Removed ${gone.name}`, { label: 'Undo', fn: () => { day(k).entries.splice(idx, 0, gone); save(); renderToday(); } });
   }
   function animateNumber(el, to) {
     const from = el._v == null ? 0 : el._v;
@@ -253,17 +267,33 @@
   }
   const OFF_FIELDS = 'code,product_name,product_name_en,product_name_he,generic_name_en,brands,categories_tags,nutriments,image_front_small_url,serving_quantity';
   async function offSearch(q) {
-    const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=24&fields=${OFF_FIELDS}`;
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('search failed');
-    const j = await r.json();
-    return (j.products || []).map(p => offToFood(p)).filter(Boolean);
+    const base = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&fields=${OFF_FIELDS}`;
+    const get = url => fetch(url).then(r => { if (!r.ok) throw new Error('search failed'); return r.json(); }).then(j => j.products || []);
+    // products sold in Israel first, then the rest of the world
+    const [il, world] = await Promise.allSettled([
+      get(base + '&page_size=20&tagtype_0=countries&tag_contains_0=contains&tag_0=israel'),
+      get(base + '&page_size=24'),
+    ]);
+    if (il.status === 'rejected' && world.status === 'rejected') throw new Error('search failed');
+    const seen = new Set(), out = [];
+    for (const p of [...(il.value || []), ...(world.value || [])]) {
+      const key = p.code || p.product_name;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const f = offToFood(p); if (f) out.push(f);
+    }
+    return out.slice(0, 36);
   }
   async function offBarcode(code) {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`);
     if (!r.ok && r.status !== 404) throw new Error('lookup failed');
     const j = await r.json();
-    return j.status === 1 ? offToFood(j.product, code) : null;
+    if (j.status !== 1) return null;
+    const f = offToFood(j.product, code);
+    if (f) return f;
+    // the product is listed but has no nutrition numbers
+    const pn = j.product && (j.product.product_name_en || j.product.product_name || '');
+    return { missing: true, name: [pn, (j.product && j.product.brands || '').split(',')[0]].filter(Boolean).join(' · ') };
   }
 
   // save a picked built-in / online food into My foods so it shows up next time
@@ -372,8 +402,34 @@
           <button class="add" data-add="${m}">+ Add</button></div>${list}</div>`;
     }).join('');
     lastRendered = { day: current, ids: new Set(entries.map(e => e.id)) };
-    renderWater(); renderDayNote();
+    renderWater(); renderDayNote(); renderRecent();
   }
+
+  // ---- log again: foods from the last 2 weeks, one tap to add with the same amount ----
+  let recentList = [];
+  function renderRecent() {
+    const seen = new Set(day(current).entries.map(e => e.name + '|' + e.amount));
+    recentList = [];
+    for (let i = 0; i <= 14 && recentList.length < 10; i++) {
+      const k = addDays(current, -i);
+      const es = (state.days[k] || { entries: [] }).entries.slice().reverse();
+      for (const e of es) {
+        const key = e.name + '|' + e.amount;
+        if (seen.has(key)) continue;
+        seen.add(key); recentList.push(e);
+        if (recentList.length >= 10) break;
+      }
+    }
+    $('#recentCard').hidden = !recentList.length;
+    $('#recentChips').innerHTML = recentList.map((e, i) => `<button class="rchip" data-rec="${i}">${tile(e)}<div style="min-width:0"><b>${esc(e.name)}</b><span>${esc(e.amount)} · ${r0(e.kcal)} kcal</span></div></button>`).join('');
+  }
+  $('#recentChips').onclick = ev => {
+    const b = ev.target.closest('[data-rec]'); if (!b) return;
+    const src = recentList[+b.dataset.rec], meal = current === todayKey() ? defaultMeal() : src.meal;
+    const copy = { ...JSON.parse(JSON.stringify(src)), id: uid(), meal };
+    day(current).entries.push(copy); save(); renderToday(); vibrate(15);
+    toast(`Added to ${meal}`, { label: 'Undo', fn: () => removeEntry(current, copy.id) });
+  };
 
   // ---- water ----
   function renderWater() {
@@ -444,7 +500,7 @@
       };
       const cp = pane.querySelector('#ecopy') || pane.querySelector('#edup');
       cp.onclick = () => { day(todayKey()).entries.push({ ...JSON.parse(JSON.stringify(e)), id: uid() }); save(); Sheet.close(); renderToday(); toast(current === todayKey() ? 'Added again' : 'Copied to today'); };
-      pane.querySelector('#edel').onclick = () => { d.entries = d.entries.filter(x => x.id !== id); save(); Sheet.close(); renderToday(); toast('Removed'); };
+      pane.querySelector('#edel').onclick = () => { Sheet.close(); removeEntry(current, id); };
       return null;
     });
   }
@@ -481,7 +537,7 @@
       const dd = day(current);
       const row = d.closest('.entry');
       row.style.transition = 'all .25s ease'; row.style.opacity = '0'; row.style.transform = 'translateX(30px)';
-      setTimeout(() => { dd.entries = dd.entries.filter(x => x.id !== d.dataset.del); save(); renderToday(); }, 220);
+      setTimeout(() => removeEntry(current, d.dataset.del), 220);
     }
   });
   $('#prevDay').onclick = () => { current = addDays(current, -1); renderToday(); };
@@ -527,7 +583,7 @@
 
   function openAdd(meal, tab = 'search') {
     const opts = { tabs: ['search', 'meals', 'scan', 'quick'], tab, meal };
-    opts.onPick = food => Sheet.push(food.name, p => renderAmount(p, food, { cta: `Add to ${meal}`, onDone: res => logEntry(meal, food, res) }));
+    opts.onPick = food => { const ao = { cta: `Add to ${meal}`, onDone: (res, f) => logEntry(meal, f, res) }; Sheet.push(food.name, p => renderAmount(p, food, ao)); };
     Sheet.open(`${MEAL_EMOJI[meal]} Add to ${meal}`, pane => renderPicker(pane, opts));
   }
 
@@ -601,7 +657,10 @@
     return sym ? (w ? w : '') + sym : String(r1(q));
   }
 
-  function renderAmount(pane, food, { cta, onDone }) {
+  // opts is kept across re-renders: opts.swap holds a scanned brand product that replaces a generic food
+  function renderAmount(pane, food0, opts) {
+    const { cta, onDone } = opts;
+    const food = opts.swap || food0;
     const isG = food.unit === '100g';
     const editName = food.src === 'off' || HEB.test(food.name);
     const units = isG ? unitsFor(food) : null;
@@ -620,7 +679,9 @@
       <div class="chips" id="qchips"></div>
       <div class="hint" id="gramsHint" style="margin-top:8px"></div>
       <div class="preview" id="pv"></div>
-      <button class="primary" id="addIt">${esc(cta)}</button>`;
+      ${opts.swap ? `<p class="hint" style="color:var(--accent)">✅ Using your scanned product instead of the generic "${esc(food0.name)}".</p>` : ''}
+      <button class="primary" id="addIt">${esc(cta)}</button>
+      ${isG && (food.src === 'db' || opts.swap) ? `<button class="ghost" id="scanBrand">📷 ${opts.swap ? 'Scan a different product' : 'Scan your brand for exact numbers'}</button>` : ''}`;
     const q = pane.querySelector('#qty'), sel = pane.querySelector('#unit');
     const grams = () => (parseFloat(q.value) || 0) * (isG ? unit.g : 1);
     const calc = () => { const v = parseFloat(q.value) || 0, k = isG ? grams() / 100 : v; return { qty: isG ? grams() : v, n: v, kcal: food.kcal * k, p: food.p * k, c: food.c * k, f: food.f * k }; };
@@ -636,8 +697,13 @@
       pane.querySelectorAll('#qchips .chip').forEach(c => c.classList.toggle('on', parseFloat(c.dataset.q) === m.n));
     };
     if (isG) {
-      sel.value = unit.id;
       q.value = unit.id === 'g' ? 100 : 1;
+      if (opts.keep) {
+        // came back from scanning a brand: keep the amount that was typed
+        const ku = units.find(x => x.id === opts.keep.unit);
+        if (ku) { unit = ku; q.value = opts.keep.n; } else { unit = units[0]; q.value = r0(opts.keep.g) || 100; }
+      }
+      sel.value = unit.id;
       sel.onchange = () => {
         const g = grams();
         unit = units.find(x => x.id === sel.value);
@@ -655,7 +721,15 @@
       let label;
       if (isG) label = unit.id === 'g' ? `${r0(m.qty)} g` : `${fmtQty(m.n)} ${m.n <= 1 ? unit.one : unit.label} · ${r0(m.qty)} g`;
       else { const lbl = food.label || '1 serving'; label = lbl === '1 serving' ? `${m.qty} serving${m.qty === 1 ? '' : 's'}` : `${m.qty} × ${lbl}`; }
-      onDone({ ...m, label });
+      onDone({ ...m, label }, food);
+    };
+    const sb = pane.querySelector('#scanBrand');
+    if (sb) sb.onclick = () => {
+      opts.keep = { unit: unit.id, n: q.value, g: grams() };
+      Sheet.push('📷 Scan your brand', p => renderScanner(p, { onFood: f2 => {
+        if (f2.unit !== '100g') { toast('That product is saved per serving. Pick it from your foods instead.'); return; }
+        opts.swap = f2; Sheet.back(); toast(`Matched: ${f2.name}`); vibrate(15);
+      } }));
     };
     return null;
   }
@@ -795,11 +869,11 @@
         const mine = state.foods.find(f => f.barcode === code);
         const food = mine ? fromMine(mine) : await offBarcode(code);
         if (!out.isConnected) return;
-        if (food) { onFood(food); return; }
-        out.innerHTML = `<div class="card" style="margin-top:14px;background:var(--card2)"><b>Not in the database yet</b>
-          <p class="hint">Barcode ${esc(code)} isn't listed. Add it once from the label and it'll scan instantly next time.</p>
+        if (food && !food.missing) { onFood(food); return; }
+        out.innerHTML = `<div class="card" style="margin-top:14px;background:var(--card2)"><b>${food ? esc(food.name || 'Found it') : 'Not in the database yet'}</b>
+          <p class="hint">${food ? 'This product is listed but has no nutrition numbers yet.' : `Barcode ${esc(code)} isn't listed.`} Add it once from the label and it'll scan instantly next time.</p>
           <button class="primary" id="mk">Add it from the label</button><button class="ghost" id="again">Scan again</button></div>`;
-        out.querySelector('#mk').onclick = () => Sheet.push('New food', p => renderFoodEditor(p, null, { barcode: code, afterSave: f => { Sheet.back(); onFood(fromMine(f)); } }));
+        out.querySelector('#mk').onclick = () => Sheet.push('New food', p => renderFoodEditor(p, null, { barcode: code, name: food && food.name, afterSave: f => { Sheet.back(); onFood(fromMine(f)); } }));
         out.querySelector('#again').onclick = () => { out.innerHTML = ''; busy = false; start(); };
       } catch (e) {
         if (out.isConnected) out.innerHTML = `<div class="empty" style="padding:12px 4px">Couldn't reach the database. Check your internet and try again.</div>`;
@@ -828,7 +902,7 @@
   // =====================================================================
   function renderFoodEditor(pane, id, opts = {}) {
     const f = id ? state.foods.find(x => x.id === id)
-      : { name: '', e: '', unit: '100g', label: '1 serving', kcal: '', p: '', c: '', f: '', barcode: opts.barcode || '' };
+      : { name: opts.name || '', e: '', unit: '100g', label: '1 serving', kcal: '', p: '', c: '', f: '', barcode: opts.barcode || '' };
     pane.innerHTML = `
       <div style="display:flex;gap:12px;align-items:end">
         <div style="width:74px"><label class="f">Icon</label><input id="ee" value="${esc(f.e || '')}" placeholder="🍽️" style="text-align:center;font-size:22px;padding:8px"></div>
@@ -956,7 +1030,7 @@
         return `<div class="ing ${it.guess ? 'warn' : ''}">${tile(it)}<div class="mid"><div class="name">${esc(it.name)}</div>
           <div class="sub" data-sub="${i}">${r0(m.kcal)} kcal · ${r1(m.p)}P${it.guess ? ' · guess' : ''}</div></div>
           <input type="number" inputmode="decimal" data-amt="${i}" value="${r1(it.amt)}"><span class="unit">${it.mode === 'g' ? 'g' : '×'}</span>
-          <button class="del" data-rm="${i}">✕</button></div>`;
+          <button class="del" data-scan="${i}" aria-label="Scan your brand" title="Scan your brand">📷</button><button class="del" data-rm="${i}">✕</button></div>`;
       }).join('') : `<div class="empty">No ingredients yet.</div>`;
     };
     drawTotals(); drawItems();
@@ -986,22 +1060,39 @@
     const pickInto = idx => {
       syncFields();
       const opts = { tabs: ['search', 'scan'], tab: 'search' };
-      opts.onPick = food => Sheet.push(food.name, p2 => renderAmount(p2, food, {
-        cta: idx == null ? 'Add to meal' : 'Use this',
-        onDone: res => {
-          const item = itemFromPick(food, res);
-          if (idx == null) draft.items.push(item); else draft.items[idx] = item;
-          if (food.src === 'off') { upsertFood(food); save(); }
-          Sheet.back(2);
-        },
-      }));
+      opts.onPick = food => {
+        const ao = {
+          cta: idx == null ? 'Add to meal' : 'Use this',
+          onDone: (res, f) => {
+            const item = itemFromPick(f, res);
+            if (idx == null) draft.items.push(item); else draft.items[idx] = item;
+            if (f.src === 'off') { upsertFood(f); save(); }
+            Sheet.back(2);
+          },
+        };
+        Sheet.push(food.name, p2 => renderAmount(p2, food, ao));
+      };
       Sheet.push(idx == null ? 'Add ingredient' : 'Find ingredient', p => renderPicker(p, opts));
     };
     ings.onclick = e => {
       const rm = e.target.closest('[data-rm]');
       if (rm) { draft.items.splice(+rm.dataset.rm, 1); drawItems(); drawTotals(); return; }
       const fd = e.target.closest('[data-find]');
-      if (fd) pickInto(+fd.dataset.find);
+      if (fd) return pickInto(+fd.dataset.find);
+      const sc = e.target.closest('[data-scan]');
+      if (sc) {
+        const i = +sc.dataset.scan;
+        syncFields();
+        Sheet.push('📷 Scan your brand', p => renderScanner(p, { onFood: f2 => {
+          const it = draft.items[i];
+          const grams = it.mode === 'g' ? it.amt : (f2.servingG || 100) * (it.amt || 1);
+          if (f2.unit === '100g') Object.assign(it, { name: f2.name, e: f2.e, img: f2.img, mode: 'g', amt: r0(grams), base: { k: f2.kcal, p: f2.p, c: f2.c, f: f2.f } });
+          else Object.assign(it, { name: f2.name, e: f2.e, img: f2.img, mode: 'x', amt: it.mode === 'x' ? it.amt : 1, label: f2.label, base: { k: f2.kcal, p: f2.p, c: f2.c, f: f2.f } });
+          delete it.guess;
+          if (f2.src === 'off') upsertFood(f2);
+          save(); Sheet.back(); toast(`Matched: ${f2.name}`); vibrate(15);
+        } }));
+      }
     };
     pane.querySelector('#addIng').onclick = () => pickInto(null);
     pane.querySelector('#typeList').onclick = () => {
@@ -1038,7 +1129,8 @@
       pane.querySelector('#rlog').onclick = () => {
         syncFields();
         const meal = defaultMeal();
-        Sheet.push(existing.name, p => renderAmount(p, recipeAsFood(existing), { cta: `Add to ${meal}`, onDone: res => logEntry(meal, recipeAsFood(existing), res) }));
+        const ao = { cta: `Add to ${meal}`, onDone: (res, f) => logEntry(meal, f, res) };
+        Sheet.push(existing.name, p => renderAmount(p, recipeAsFood(existing), ao));
       };
       pane.querySelector('#rdup').onclick = () => {
         syncFields();
@@ -1166,11 +1258,13 @@
   $('#newBtn').onclick = () => segment === 'meals' ? openRecipeEditor(null) : Sheet.open('New food', p => renderFoodEditor(p, null));
   function openDbFood(d) {
     const food = fromDb(d), meal = defaultMeal();
+    const ao = { cta: `Add to ${meal}`, onDone: (res, f) => logEntry(meal, f, res) };
     Sheet.open(`${CAT_EMOJI[d.cat] || ''} ${d.cat}`, pane => {
-      renderAmount(pane, food, { cta: `Add to ${meal}`, onDone: res => logEntry(meal, food, res) });
-      const saved = state.foods.some(f => f.name.toLowerCase() === d.n.toLowerCase());
+      renderAmount(pane, food, ao);
+      const cur = ao.swap || food;
+      const saved = state.foods.some(f => f.name.toLowerCase() === cur.name.toLowerCase());
       pane.insertAdjacentHTML('beforeend', `<button class="ghost" id="savemine" ${saved ? 'disabled' : ''}>${saved ? '⭐ Already in My foods' : '⭐ Save to My foods'}</button>`);
-      pane.querySelector('#savemine').onclick = e => { upsertFood(food); save(); renderFoods(); e.target.textContent = '⭐ Saved to My foods'; e.target.disabled = true; toast('Saved to My foods ⭐'); };
+      pane.querySelector('#savemine').onclick = e => { upsertFood(ao.swap || food); save(); renderFoods(); e.target.textContent = '⭐ Saved to My foods'; e.target.disabled = true; toast('Saved to My foods ⭐'); };
       return null;
     });
   }
@@ -1321,10 +1415,15 @@
     $('#storageInfo').textContent = `${msg} (${kb} KB used.) Deleting the app or clearing browser data deletes it, so keep a backup.`;
   }
 
-  $('#exportBtn').onclick = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  $('#exportBtn').onclick = async () => {
+    const json = JSON.stringify(state, null, 2), name = `macros-backup-${todayKey()}.json`;
+    try {
+      const file = new File([json], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Macros backup' }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const blob = new Blob([json], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `macros-backup-${todayKey()}.json`;
+    a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -1461,7 +1560,18 @@
   });
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // a new version took over: reload once (but never in the middle of adding something)
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      const go = () => { reloading = true; location.reload(); };
+      if (!Sheet.isOpen()) go();
+      else toast('App updated ✨', { label: 'Reload', fn: go });
+    });
   }
 
   // exposed for testing
