@@ -3,16 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0e13">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Macros">
 <title>Macros</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/app.css">
+<script>
+  // apply the saved light/dark choice before anything draws, so the screen doesn't flash
+  try { const t = JSON.parse(localStorage.getItem('macro-tracker-v1') || '{}').theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 </head>
 <body>
 
@@ -21,53 +26,56 @@
   <div class="wrap">
     <div class="top">
       <div>
-        <div class="hello" id="hello">Let's eat</div>
+        <div class="hello" id="hello">Today</div>
         <h1 id="dateLabel">Today</h1>
       </div>
       <div class="datenav">
-        <span class="streak" id="streak">🔥 0</span>
-        <button class="iconbtn" id="prevDay" aria-label="Previous day">‹</button>
-        <button class="iconbtn" id="nextDay" aria-label="Next day">›</button>
+        <span class="streak" id="streak"><i data-ic="flame"></i><span>0</span></span>
+        <button class="iconbtn" id="prevDay" aria-label="Previous day"><i data-ic="chevron-left"></i></button>
+        <button class="iconbtn" id="nextDay" aria-label="Next day"><i data-ic="chevron-right"></i></button>
       </div>
     </div>
 
     <div class="stagger" id="todayCards">
-      <div class="card">
-        <div class="summary">
-          <div class="ring">
-            <svg width="136" height="136" viewBox="0 0 136 136">
-              <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3ddc97"/><stop offset="1" stop-color="#22b8cf"/></linearGradient></defs>
-              <circle cx="68" cy="68" r="58" fill="none" stroke="#1d232d" stroke-width="13"/>
-              <circle class="arc" id="ringArc" cx="68" cy="68" r="58" fill="none" stroke="url(#ringGrad)" stroke-width="13"
-                stroke-linecap="round" stroke-dasharray="364.42" stroke-dashoffset="364.42"/>
-            </svg>
-            <div class="center"><div><div class="big" id="kcalLeft">0</div><div class="small" id="kcalLeftLabel">kcal left</div></div></div>
+      <div class="card hero">
+        <div class="hero-top">
+          <div style="min-width:0">
+            <div class="eyebrow" id="kcalEyebrow">Calories left</div>
+            <div class="bignum"><span id="kcalLeft">0</span></div>
+            <div class="hint" id="kcalLeftLabel" style="margin-top:4px"></div>
           </div>
-          <div class="macros" id="macroBars"></div>
+          <svg id="rings" width="132" height="132" viewBox="0 0 132 132" aria-hidden="true"></svg>
         </div>
-      </div>
-
-      <div class="card">
-        <h2>This week</h2>
-        <div class="week" id="week"></div>
+        <div class="legend" id="macroBars"></div>
       </div>
 
       <div class="card" id="recentCard" hidden>
-        <h2>⚡ Log again</h2>
+        <h2><i data-ic="history" class="sm"></i>Log again</h2>
         <div class="recent" id="recentChips"></div>
       </div>
 
       <div id="meals"></div>
 
       <div class="card">
-        <div class="meal-head"><div><h3>💧 Water</h3><div class="mk" id="waterLabel">0 / 8 glasses</div></div>
-          <button class="add alt" id="waterMinus" aria-label="Remove a glass">−</button></div>
+        <div class="meal-head">
+          <div><span class="itile" style="--c:var(--blue)"><i data-ic="glass-water"></i></span>
+            <div><h3>Water</h3><div class="mk" id="waterLabel">0 / 8 glasses</div></div></div>
+          <button class="add alt round" id="waterMinus" aria-label="Remove a glass"><i data-ic="minus"></i></button>
+        </div>
         <div class="glasses" id="glasses"></div>
       </div>
 
       <div class="card">
-        <div class="meal-head"><div><h3>📝 Note for the day</h3><div class="mk">How you felt, sleep, training…</div></div></div>
-        <textarea id="dayNote" placeholder="e.g. Slept 8h, felt strong on deadlifts" style="min-height:70px;margin-top:8px"></textarea>
+        <div class="meal-head">
+          <div><span class="itile" style="--c:var(--yellow)"><i data-ic="notebook-pen"></i></span>
+            <div><h3>Note for the day</h3><div class="mk">Sleep, energy, training…</div></div></div>
+        </div>
+        <textarea id="dayNote" placeholder="e.g. Slept 8h, felt strong on deadlifts" style="min-height:76px;margin-top:12px"></textarea>
+      </div>
+
+      <div class="card">
+        <h2><i data-ic="chart-no-axes-column" class="sm"></i>This week</h2>
+        <div class="week" id="week"></div>
       </div>
     </div>
   </div>
@@ -76,27 +84,27 @@
 <!-- FOODS & MEALS -->
 <section class="view" id="view-foods">
   <div class="wrap">
-    <div class="top"><h1>Food</h1><button class="add" id="newBtn">+ New</button></div>
+    <div class="top"><h1>Food</h1><button class="add" id="newBtn"><i data-ic="plus"></i>New</button></div>
     <button class="import-hero" id="importHero">
-      <span class="ico">🎬</span>
-      <div><b>Import a recipe from a video</b><span>Share a TikTok or paste a caption and I'll read the ingredients</span></div>
+      <span class="ico"><i data-ic="clapperboard"></i></span>
+      <div><b>Import from a video</b><span>Share a TikTok or paste a caption, and the ingredients are read for you</span></div>
     </button>
     <div class="seg" id="foodSeg">
-      <button data-seg="meals" class="on">🍲 My meals</button>
-      <button data-seg="foods">🥚 My foods</button>
-      <button data-seg="all">📚 All foods</button>
+      <button data-seg="meals" class="on"><i data-ic="chef-hat"></i>Meals</button>
+      <button data-seg="foods"><i data-ic="star"></i>My foods</button>
+      <button data-seg="all"><i data-ic="book-open"></i>All foods</button>
     </div>
-    <div class="searchbar"><input id="foodSearch2" placeholder="Search" autocomplete="off"></div>
-    <div id="foodList" style="margin-top:6px"></div>
+    <div class="searchbar"><i data-ic="search"></i><input id="foodSearch2" placeholder="Search" autocomplete="off"></div>
+    <div id="foodList" style="margin-top:8px"></div>
   </div>
 </section>
 
 <!-- NOTES -->
 <section class="view" id="view-notes">
   <div class="wrap">
-    <div class="top"><h1>Notes</h1><button class="add" id="newNote">+ New</button></div>
-    <div class="searchbar"><input id="noteSearch" placeholder="Search notes" autocomplete="off"></div>
-    <div id="noteList" style="margin-top:10px"></div>
+    <div class="top"><h1>Notes</h1><button class="add" id="newNote"><i data-ic="square-pen"></i>New</button></div>
+    <div class="searchbar"><i data-ic="search"></i><input id="noteSearch" placeholder="Search notes" autocomplete="off"></div>
+    <div id="noteList" style="margin-top:12px"></div>
   </div>
 </section>
 
@@ -105,16 +113,16 @@
   <div class="wrap">
     <div class="top"><h1>Me</h1></div>
     <div class="seg" id="meSeg">
-      <button data-me="weight" class="on">⚖️ Weight</button>
-      <button data-me="goals">🎯 Goals</button>
-      <button data-me="data">💾 Data</button>
+      <button data-me="weight" class="on"><i data-ic="scale"></i>Weight</button>
+      <button data-me="goals"><i data-ic="target"></i>Goals</button>
+      <button data-me="data"><i data-ic="database"></i>Data</button>
     </div>
 
     <div id="me-weight" class="stagger">
       <div class="card">
         <h2>Log today</h2>
         <div style="display:flex;gap:10px">
-          <input id="weightInput" type="number" inputmode="decimal" step="0.1" placeholder="kg">
+          <input id="weightInput" type="number" inputmode="decimal" step="0.1" placeholder="Weight in kg">
           <button class="add" id="saveWeight" style="padding:0 20px">Save</button>
         </div>
         <p class="hint">Weigh yourself in the morning, after the bathroom, before eating. Daily numbers bounce around, so watch the 7-day average.</p>
@@ -133,12 +141,12 @@
         <h2>Last 7 days on average</h2>
         <div class="stats" id="weekAvg"></div>
       </div>
-      <div class="card" style="padding:4px 14px" id="weightList"></div>
+      <div class="list-card" id="weightList"></div>
     </div>
 
     <div id="me-goals" class="stagger" hidden>
       <div class="card">
-        <h2>Goal calculator</h2>
+        <h2><i data-ic="calculator" class="sm"></i>Goal calculator</h2>
         <div class="grid2">
           <div><label class="f">Weight (kg)</label><input id="cW" type="number" inputmode="decimal"></div>
           <div><label class="f">Height (cm)</label><input id="cH" type="number" inputmode="decimal"></div>
@@ -159,11 +167,11 @@
           <option value="0.0025">Lean bulk</option>
         </select>
         <div id="calcOut"></div>
-        <button class="ghost" id="applyCalc">Use these numbers</button>
+        <button class="ghost" id="applyCalc"><i data-ic="check"></i>Use these numbers</button>
         <p class="hint">This is an estimate. Track your weight for 2–3 weeks and adjust by 100–200 kcal if you're losing faster or slower than planned.</p>
       </div>
       <div class="card">
-        <h2>Daily targets</h2>
+        <h2><i data-ic="target" class="sm"></i>Daily targets</h2>
         <label class="f">Calories (kcal)</label><input id="gK" type="number" inputmode="numeric">
         <div class="grid2">
           <div><label class="f">Protein (g)</label><input id="gP" type="number" inputmode="numeric"></div>
@@ -171,50 +179,58 @@
           <div><label class="f">Fat (g)</label><input id="gF" type="number" inputmode="numeric"></div>
           <div><label class="f">Water (glasses)</label><input id="gW" type="number" inputmode="numeric"></div>
         </div>
-        <div class="stat" id="gCalc" style="margin-top:12px"><b>–</b></div>
+        <div class="stat" id="gCalc" style="margin-top:14px"><b>–</b></div>
         <button class="primary" id="saveGoals">Save goals</button>
       </div>
     </div>
 
     <div id="me-data" class="stagger" hidden>
       <div class="card">
-        <h2>Where your data lives</h2>
-        <p class="hint" style="margin-top:0" id="storageInfo">Everything is saved only on this phone. Nothing is uploaded anywhere.</p>
-        <button class="ghost" id="exportBtn">⬇️ Export backup</button>
-        <button class="ghost" id="importBtn">⬆️ Import backup</button>
-        <input type="file" id="importFile" accept="application/json" hidden>
-        <button class="ghost danger" id="resetBtn">Reset everything</button>
+        <h2><i data-ic="sun" class="sm"></i>Appearance</h2>
+        <div class="seg" id="themeSeg" style="margin-bottom:0">
+          <button data-theme="system">Automatic</button>
+          <button data-theme="light"><i data-ic="sun"></i>Light</button>
+          <button data-theme="dark"><i data-ic="moon"></i>Dark</button>
+        </div>
       </div>
-      <p class="hint" style="text-align:center">Barcode and online food data from <a href="https://world.openfoodfacts.org" style="color:var(--accent2)">Open Food Facts</a>.</p>
+      <div class="card">
+        <h2><i data-ic="shield-check" class="sm"></i>Where your data lives</h2>
+        <p class="hint" style="margin-top:0" id="storageInfo">Everything is saved only on this phone. Nothing is uploaded anywhere.</p>
+        <button class="ghost" id="exportBtn"><i data-ic="share"></i>Export backup</button>
+        <button class="ghost" id="importBtn"><i data-ic="upload"></i>Import backup</button>
+        <input type="file" id="importFile" accept="application/json" hidden>
+        <button class="ghost danger" id="resetBtn"><i data-ic="trash-2"></i>Reset everything</button>
+      </div>
+      <p class="hint" style="text-align:center">Barcode and online food data from <a href="https://world.openfoodfacts.org">Open Food Facts</a>. Icons by <a href="https://lucide.dev">Lucide</a>.</p>
     </div>
   </div>
 </section>
 
 <!-- TAB BAR -->
 <nav class="tabs">
-  <button class="tab active" data-view="today">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Today</button>
-  <button class="tab" data-view="foods">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M8 7c0-2 2-2 2-4M12 7c0-2 2-2 2-4"/></svg>Food</button>
-  <button class="tab" id="scanTab" aria-label="Scan barcode">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10 9v6M13 9v6M17 9v6"/></svg>Scan</button>
-  <button class="tab" data-view="notes">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg>Notes</button>
-  <button class="tab" data-view="me">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Me</button>
+  <button class="tab active" data-view="today"><i data-ic="house"></i>Today</button>
+  <button class="tab" data-view="foods"><i data-ic="utensils"></i>Food</button>
+  <button class="tab scan" id="scanTab" aria-label="Scan barcode"><span class="bubble"><i data-ic="scan-barcode"></i></span>Scan</button>
+  <button class="tab" data-view="notes"><i data-ic="notebook-pen"></i>Notes</button>
+  <button class="tab" data-view="me"><i data-ic="user-round"></i>Me</button>
 </nav>
 
 <!-- SHEET -->
 <div class="backdrop" id="backdrop"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true">
   <div class="grab-zone"><div class="grab"></div></div>
-  <div class="sh-head"><button class="iconbtn" id="sheetBack" aria-label="Back" style="visibility:hidden">‹</button>
-    <h3 id="sheetTitle"></h3><button class="iconbtn" id="sheetClose" aria-label="Close">✕</button></div>
+  <div class="sh-head"><button class="iconbtn" id="sheetBack" aria-label="Back" style="visibility:hidden"><i data-ic="chevron-left"></i></button>
+    <h3 id="sheetTitle"></h3><button class="iconbtn" id="sheetClose" aria-label="Close"><i data-ic="x"></i></button></div>
   <div class="sh-body" id="sheetBody"></div>
 </div>
 <div class="toast" id="toast"></div>
 <canvas id="confetti"></canvas>
 
+<script src="js/icons.js"></script>
+<script>
+  // swap every <i data-ic="name"> placeholder for its icon
+  document.querySelectorAll('i[data-ic]').forEach(el => { el.outerHTML = window.ic(el.dataset.ic, el.className); });
+</script>
 <script src="js/foods-db.js"></script>
 <script src="js/foods-db-more.js"></script>
 <script src="js/foods-db-extra.js"></script>

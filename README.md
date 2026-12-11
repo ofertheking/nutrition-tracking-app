@@ -4,6 +4,7 @@ A personal calorie and macro tracker that installs on your phone like an app. No
 
 ## Features
 
+- **iOS-style design:** light and dark mode (automatic or manual), Apple Fitness–style rings, grouped lists and a frosted tab bar
 - **Today:** animated calorie ring, protein/carb/fat bars, a 7-day chart, a logging streak, and confetti when you hit your protein goal
 - **Food search:** your saved foods, 621 built-in foods in 15 categories, which you can browse under Food → All foods (including Israeli staples, prepared meals, Hanukkah food and drinks, with Hebrew names too), and millions of products online (Open Food Facts)
 - **Barcode scanner:** scan packaged food with the camera, or type the barcode. On any built-in food or meal ingredient, **Scan your brand** swaps the generic values for your exact product's label, keeping your amount
@@ -33,3 +34,4 @@ A personal calorie and macro tracker that installs on your phone like an app. No
 - Built-in food values are approximate. Online data comes from [Open Food Facts](https://world.openfoodfacts.org), which is crowd-sourced, so check the label for anything that looks off.
 - The caption reader only sees text. If a video lists ingredients only out loud or on screen, type them into the box.
 - Barcode scanning uses [ZXing](https://github.com/zxing-js/library) (MIT license) on phones that don't have a built-in barcode reader.
+- Icons by [Lucide](https://lucide.dev) (ISC license).
