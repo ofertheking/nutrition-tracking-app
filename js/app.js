@@ -242,7 +242,7 @@
   //  Food sources: built-in, mine, Open Food Facts
   // =====================================================================
   function fromDb(d) {
-    return { src: 'db', name: d.n, e: d.e, unit: '100g', kcal: d.k, p: d.p, c: d.c, f: d.f, pc: d.pc, cup: d.cup, tbsp: d.tbsp, scoop: d.scoop, free: d.free };
+    return { src: 'db', cat: d.cat, name: d.n, e: d.e, unit: '100g', kcal: d.k, p: d.p, c: d.c, f: d.f, pc: d.pc, cup: d.cup, tbsp: d.tbsp, scoop: d.scoop, free: d.free };
   }
   function fromMine(f) { return { ...f, src: 'mine' }; }
 
@@ -602,7 +602,7 @@
       pane.innerHTML = `<div class="seg">${opts.tabs.map(t => `<button data-tab="${t}" class="${t === opts.tab ? 'on' : ''}">${TAB_LABELS[t]}</button>`).join('')}</div><div class="pane"></div>`;
       pane.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { opts.tab = b.dataset.tab; draw(); });
       const inner = pane.querySelector('.pane');
-      if (opts.tab === 'search') innerCleanup = renderSearch(inner, { onPick: opts.onPick });
+      if (opts.tab === 'search') innerCleanup = renderSearch(inner, { onPick: opts.onPick, gaps: !!opts.meal });
       else if (opts.tab === 'meals') innerCleanup = renderMealPicker(inner, { onPick: opts.onPick });
       else if (opts.tab === 'scan') innerCleanup = renderScanner(inner, { onFood: opts.onPick });
       else innerCleanup = renderQuick(inner, opts.meal);
@@ -617,27 +617,129 @@
     Sheet.open(`Add to ${meal}`, pane => renderPicker(pane, opts));
   }
 
-  function renderSearch(pane, { onPick }) {
+  // ---- macro filters: what share of a food's calories comes from each macro ----
+  const share = (f, k) => f.kcal > 4 ? (f[k] * (k === 'f' ? 9 : 4)) / f.kcal : 0;
+  const FILTERS = [
+    { id: 'hp', label: 'High protein', icon: 'dumbbell', key: 'p', test: f => share(f, 'p') >= 0.35, score: f => share(f, 'p') },
+    { id: 'hc', label: 'High carbs', icon: 'wheat', key: 'c', test: f => share(f, 'c') >= 0.6, score: f => share(f, 'c') + f.c / 1000 },
+    { id: 'hf', label: 'High fat', icon: 'droplet', key: 'f', test: f => share(f, 'f') >= 0.6, score: f => share(f, 'f') + f.f / 1000 },
+    { id: 'lcal', label: 'Low calorie', icon: 'leaf', test: f => (f.unit === '100g' ? f.kcal <= 60 : f.kcal <= 100), score: f => -f.kcal + share(f, 'p') * 50 },
+    { id: 'lcarb', label: 'Low carb', icon: 'beef', test: f => share(f, 'c') <= 0.1, score: f => share(f, 'p') },
+    { id: 'lfat', label: 'Low fat', icon: 'activity', test: f => share(f, 'f') <= 0.15, score: f => share(f, 'p') + share(f, 'c') / 3 },
+  ];
+  const FILTER = Object.fromEntries(FILTERS.map(f => [f.id, f]));
+  const passes = (f, flt) => !flt || (!f.free && f.kcal > 4 && FILTER[flt].test(f));
+  function filterChips(active) {
+    return `<div class="fchips">${FILTERS.map(f => `<button class="chip ${f.id === active ? 'on' : ''}" data-flt="${f.id}">${ic(f.icon)}${f.label}</button>`).join('')}</div>`;
+  }
+  // small bar showing how a food's calories split into protein / carbs / fat
+  function macroBar(f) {
+    const p = f.p * 4, c = f.c * 4, fa = f.f * 9, t = p + c + fa;
+    if (!t) return '';
+    return `<span class="mbar"><i style="flex:${p / t};background:var(--p)"></i><i style="flex:${c / t};background:var(--c)"></i><i style="flex:${fa / t};background:var(--f)"></i></span>`;
+  }
+
+  // what's still missing today; the biggest gap is measured in calories (174 g carbs > 50 g fat)
+  function todayGaps() {
+    const g = state.goals, t = totals(day(current).entries);
+    const rem = { kcal: g.kcal - t.kcal, p: g.p - t.p, c: g.c - t.c, f: g.f - t.f };
+    let key = null;
+    if (rem.kcal > 60) {
+      const ranked = [['p', rem.p * 4], ['c', rem.c * 4], ['f', rem.f * 9]].filter(x => x[1] > 20).sort((a, b) => b[1] - a[1]);
+      if (ranked.length) key = ranked[0][0];
+    }
+    return { rem, key, flt: key ? { p: 'hp', c: 'hc', f: 'hf' }[key] : 'lcal' };
+  }
+  // oils, sauces, spices and sweeteners aren't eaten on their own, so they're never suggested
+  const SUGGEST_SKIP = new Set(['Sauces & oils', 'Baking & sweeteners', 'Spices & extras', 'Baking & sweeteners', 'Snacks & sweets', 'Drinks']);
+  // on a cut, suggestions should be real food: staples get a boost, processed snacks get pushed down
+  const STAPLE = new Set(['Meat & fish', 'Dairy & eggs', 'Fruit', 'Vegetables', 'Legumes', 'Bread, grains & pasta', 'Nuts & seeds', 'Protein & supplements']);
+  const JUNK = /bissli|bamba|noodle|croissant|cereal|pillow|chocolate|cookie|cake|wafer|chips|crisps|candy|donut|doughnut|pastry|burekas|croutons|sufganiya|ice cream|cream cheese|shkedei|soup almonds|pretzel|popcorn|cracker|biscuit|danish|rugelach|syrup|nutella|halva/i;
+  // ingredients you cook with rather than eat as they are (flour, dry rice…) aren't suggested; the cooked version is
+  const RAW = /flour|\bbran\b|\(dry\)|uncooked|polenta|cornmeal|starch|yeast|gelatin|butter powder|cocoa|pancake mix/i;
+  function quality(f) { return (JUNK.test(f.name) ? 0.45 : 1) * (STAPLE.has(f.cat) ? 1.15 : 1); }
+  // how closely a food's protein/carbs/fat mix matches what's left (1 = perfect match)
+  function fitScore(f, rem) {
+    const r = [Math.max(rem.p, 0) * 4, Math.max(rem.c, 0) * 4, Math.max(rem.f, 0) * 9], v = [f.p * 4, f.c * 4, f.f * 9];
+    const dot = r[0] * v[0] + r[1] * v[1] + r[2] * v[2], nr = Math.hypot(...r), nv = Math.hypot(...v);
+    return nr && nv ? dot / (nr * nv) : 0;
+  }
+  // a portion that helps without pushing calories or any macro over what's left
+  function suggestPortion(food, rem, key) {
+    if (!(food.kcal > 0) || !(rem.kcal > 30)) return null;
+    const per = food.unit === '100g' ? 100 : 1;
+    // one portion is meal-sized: at most half of what's left, and never more than 700 kcal
+    const lim = [(Math.min(rem.kcal * 0.4, 550) / food.kcal) * per];
+    // and a portion a person would actually eat in one go
+    if (food.unit === '100g' && /dried|raisin|\bdates?\b|jerky/i.test(food.name)) lim.push(60);
+    if (food.unit === '100g') lim.push(food.pc ? food.pc * (food.pc > 50 ? 2 : 3) : food.scoop ? food.scoop * 2 : food.cup ? food.cup * 1.5 : food.kcal > 300 ? 150 : 350);
+    for (const m of ['p', 'c', 'f']) if (food[m] > 0.5 && rem[m] > 0) lim.push((rem[m] / food[m]) * per * (m === key ? 1 : 1.15));
+    if (key && food[key] > 0 && rem[key] > 0) lim.push((rem[key] / food[key]) * per);
+    let a = Math.min(...lim);
+    if (food.unit === '100g') { a = Math.min(Math.round(a / 10) * 10, 400); return a >= 20 ? { g: a } : null; }
+    a = Math.min(Math.round(a * 2) / 2, 6); return a >= 0.5 ? { q: a } : null;
+  }
+
+  function renderSearch(pane, { onPick, gaps }) {
     pane.innerHTML = `<div class="searchbar">${ic('search')}<input id="fs" placeholder="Search foods" autocomplete="off" enterkeyhint="search"></div><div id="fl"></div>`;
     const fl = pane.querySelector('#fl'), input = pane.querySelector('#fs');
     let lookup = new Map(), cat = null;
+    const gap = gaps ? todayGaps() : null;
+    let flt = null;
+    const KEYNAME = { p: 'protein', c: 'carbs', f: 'fat' };
+    const row = (key, food) => {
+      lookup.set(key, food);
+      const amt = food.suggestG ? food.suggestG / 100 : food.suggestQ || 0;
+      const sug = amt ? `<div class="sug">${ic('sparkles', 'sm')}${food.suggestG ? food.suggestG + ' g' : food.suggestQ + '×'} → ${r0(food.kcal * amt)} kcal · ${r0(food.p * amt)}P ${r0(food.c * amt)}C ${r0(food.f * amt)}F</div>` : '';
+      return `<button class="foodrow" data-k="${key}"><div class="left">${tile(food)}<div style="min-width:0"><div class="name">${esc(food.name)}</div><div class="sub">${foodSub(food)}</div>${macroBar(food)}${sug}</div></div>${CHEV}</button>`;
+    };
+    const pool = () => {
+      const mine = state.foods.map(fromMine), names = new Set(mine.map(f => f.name.toLowerCase()));
+      return [...mine, ...DB.filter(d => !names.has(d.n.toLowerCase())).map(fromDb)];
+    };
     const draw = q => {
       const ql = q.trim().toLowerCase();
       lookup = new Map();
+      let html = filterChips(flt);
+      if (gap && !ql && !cat) {
+        const r = gap.rem, R = v => r0(Math.max(0, v));
+        const msg = r.kcal <= 60 ? "You're at your calories for today. If you're still hungry, pick something low-calorie."
+          : gap.key ? `Biggest gap: <b>${KEYNAME[gap.key]}</b> (${R(r[gap.key])} g). These foods fit what's left, with a portion that won't push you over.` : 'Your macros are covered. Nice.';
+        html += `<div class="gapcard"><div class="gt">${ic('target', 'sm')}Still to go today</div>
+          <div class="gaps"><div class="pk"><b>${R(r.kcal)}</b><span>kcal</span></div><div class="pp"><b>${R(r.p)}</b><span>protein</span></div>
+          <div class="pc"><b>${R(r.c)}</b><span>carbs</span></div><div class="pf"><b>${R(r.f)}</b><span>fat</span></div></div>
+          <div class="hint" style="margin-top:8px">${msg}</div>
+          </div>`;
+        if (!flt && r.kcal > 60 && gap.key) {
+          // score = how well the mix matches × how much of a meal the portion actually covers (so 400 g of lettuce loses)
+          const target = Math.min(r.kcal * 0.4, 550);
+          const best = pool().filter(f => !f.free && f.kcal > 20 && !SUGGEST_SKIP.has(f.cat) && !RAW.test(f.name))
+            .map(f => { const sp = suggestPortion(f, r, gap.key); if (!sp) return null;
+              const amt = sp.g ? sp.g / 100 : sp.q, cover = Math.min(1, (f.kcal * amt) / target);
+              return { f: { ...f, suggestG: sp.g, suggestQ: sp.q }, s: fitScore(f, r) * cover * quality(f) * (1 + 0.25 * share(f, 'p')) }; })
+            .filter(x => x && x.s > 0.5).sort((a, b) => b.s - a.s).slice(0, 10).map(x => x.f);
+          if (best.length) html += `<div class="section-label">${ic('sparkles', 'sm')} Best fits for what's left</div><div class="list-card">${best.map((f, i) => row('b' + i, f)).join('')}</div>`;
+        }
+      }
+      if (flt && !ql && !cat) {
+        // best foods for the chosen filter, with a suggested portion when it matches today's gap
+        const F = FILTER[flt];
+        const list = pool().filter(f => passes(f, flt)).sort((a, b) => F.score(b) - F.score(a)).slice(0, 40)
+          .map(f => { const sp = gap ? suggestPortion(f, gap.rem, F.key) : null; return sp ? { ...f, suggestG: sp.g, suggestQ: sp.q } : f; });
+        html += `<div class="section-label">${esc(F.label)}</div><div class="list-card">${list.map((f, i) => row('f' + i, f)).join('') || '<div class="empty">Nothing matches.</div>'}</div>`;
+        fl.innerHTML = html; return;
+      }
       const catChips = `<div class="section-label">Browse all ${DB.length} foods</div><div class="chips" style="margin-top:6px">${CATS.map(c =>
         `<button class="chip ${c === cat ? 'on' : ''}" data-cat="${esc(c)}">${ic(CAT_STYLE[c][0])}${esc(c)}</button>`).join('')}</div>`;
-      const mine = cat ? [] : [...state.foods].filter(f => f.name.toLowerCase().includes(ql))
+      const mine = cat ? [] : [...state.foods].filter(f => f.name.toLowerCase().includes(ql) && passes(f, flt))
         .sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name)).slice(0, ql ? 30 : 8);
       const mineNames = new Set(mine.map(f => f.name.toLowerCase()));
-      const common = cat ? DB.filter(d => d.cat === cat && (!ql || dbMatch(d, ql))).sort((a, b) => a.n.localeCompare(b.n))
-        : ql ? DB.filter(d => !mineNames.has(d.n.toLowerCase()) && dbMatch(d, ql)).slice(0, 40) : [];
-      const row = (key, food) => { lookup.set(key, food); return `<button class="foodrow" data-k="${key}"><div class="left">${tile(food)}<div style="min-width:0"><div class="name">${esc(food.name)}</div><div class="sub">${foodSub(food)}</div></div></div>${CHEV}</button>`; };
-      let html = '';
+      const common = (cat ? DB.filter(d => d.cat === cat && (!ql || dbMatch(d, ql))).sort((a, b) => a.n.localeCompare(b.n))
+        : ql ? DB.filter(d => !mineNames.has(d.n.toLowerCase()) && dbMatch(d, ql)) : []).filter(d => passes(fromDb(d), flt)).slice(0, cat ? 200 : 40);
+      if (!ql || cat) html += catChips;
       if (mine.length) html += `<div class="section-label">${ql ? 'My foods' : 'Recent & saved'}</div><div class="list-card">` + mine.map(f => row('m' + f.id, fromMine(f))).join('') + '</div>';
-      if (!ql || cat) html = catChips + html;
       if (common.length) html += `<div class="section-label">${cat ? esc(cat) : 'Common foods'}</div><div class="list-card">` + common.map((d, i) => row('d' + i, fromDb(d))).join('') + '</div>';
       if (ql.length >= 2) html += `<button class="online-btn" id="onl">${itile('globe', 'var(--blue)', 'lg')}<div>Search online for "${esc(q.trim())}"<div class="sub" style="color:var(--muted);font-weight:500;font-size:12.5px">Millions of products from Open Food Facts</div></div></button><div id="onlres"></div>`;
-      if (!html) html = `<div class="empty" style="padding:16px 4px">Type to search your foods, common foods, or online.</div>`;
       fl.innerHTML = html;
       const ob = fl.querySelector('#onl');
       if (ob) ob.onclick = () => online(q.trim());
@@ -646,9 +748,9 @@
       const res = fl.querySelector('#onlres');
       res.innerHTML = '<div class="spinner"></div>';
       try {
-        const foods = await offSearch(q);
+        const foods = (await offSearch(q)).filter(f => passes(f, flt));
         if (!res.isConnected) return;
-        res.innerHTML = foods.length ? `<div class="section-label">Online results</div><div class="list-card">` + foods.map((f, i) => { lookup.set('o' + i, f); return `<button class="foodrow" data-k="o${i}"><div class="left">${tile(f)}<div style="min-width:0"><div class="name">${esc(f.name)}</div><div class="sub">${foodSub(f)}</div></div></div>${CHEV}</button>`; }).join('') + '</div>'
+        res.innerHTML = foods.length ? `<div class="section-label">Online results</div><div class="list-card">` + foods.map((f, i) => row('o' + i, f)).join('') + '</div>'
           : `<div class="empty" style="padding:12px 4px">Nothing found online. Try simpler words, or add it yourself in the Food tab.</div>`;
       } catch (e) { if (res.isConnected) res.innerHTML = `<div class="empty" style="padding:12px 4px">Couldn't reach the online database. Check your internet.</div>`; }
     };
@@ -656,11 +758,12 @@
     input.oninput = e => draw(e.target.value);
     input.onkeydown = e => { if (e.key === 'Enter' && input.value.trim().length >= 2) online(input.value.trim()); };
     fl.onclick = e => {
+      const fb = e.target.closest('[data-flt]');
+      if (fb) { flt = flt === fb.dataset.flt ? null : fb.dataset.flt; draw(input.value); vibrate(8); return; }
       const c = e.target.closest('[data-cat]');
       if (c) { cat = cat === c.dataset.cat ? null : c.dataset.cat; draw(input.value); return; }
       const b = e.target.closest('[data-k]'); if (b && lookup.has(b.dataset.k)) onPick(lookup.get(b.dataset.k));
     };
-    setTimeout(() => input.focus({ preventScroll: true }), 350);
     return null;
   }
 
@@ -728,6 +831,7 @@
     };
     if (isG) {
       q.value = unit.id === 'g' ? 100 : 1;
+      if (!opts.keep && food.suggestG) { unit = units[0]; q.value = food.suggestG; }
       if (opts.keep) {
         // came back from scanning a brand: keep the amount that was typed
         const ku = units.find(x => x.id === opts.keep.unit);
@@ -740,7 +844,7 @@
         q.value = g > 0 ? r1(g / unit.g) : (unit.id === 'g' ? 100 : 1);   // keep the same amount, just in the new unit
         drawChips(); pv();
       };
-    } else q.value = 1;
+    } else q.value = food.suggestQ || 1;
     drawChips(); pv();
     q.oninput = pv;
     pane.querySelector('#qchips').onclick = e => { const b = e.target.closest('[data-q]'); if (b) { q.value = b.dataset.q; pv(); } };
@@ -878,7 +982,7 @@
     return () => { stopped = true; video.srcObject = null; Cam.release(); };
   }
 
-  function renderScanner(pane, { onFood }) {
+  function renderScanner(pane, { onFood, noCreate }) {
     pane.innerHTML = `
       <div class="scanbox"><video playsinline muted></video><div class="frame"></div><div class="laser"></div><div class="msg" id="smsg">Starting camera…</div></div>
       <label class="f">Or type the barcode</label>
@@ -902,8 +1006,8 @@
         if (food && !food.missing) { onFood(food); return; }
         out.innerHTML = `<div class="card" style="margin-top:14px"><b>${food ? esc(food.name || 'Found it') : 'Not in the database yet'}</b>
           <p class="hint">${food ? 'This product is listed but has no nutrition numbers yet.' : `Barcode ${esc(code)} isn't listed.`} Add it once from the label and it'll scan instantly next time.</p>
-          <button class="primary" id="mk">Add it from the label</button><button class="ghost" id="again">Scan again</button></div>`;
-        out.querySelector('#mk').onclick = () => Sheet.push('New food', p => renderFoodEditor(p, null, { barcode: code, name: food && food.name, afterSave: f => { Sheet.back(); onFood(fromMine(f)); } }));
+          ${noCreate ? '' : '<button class="primary" id="mk">Add it from the label</button>'}<button class="ghost" id="again">Scan again</button></div>`;
+        if (!noCreate) out.querySelector('#mk').onclick = () => Sheet.push('New food', p => renderFoodEditor(p, null, { barcode: code, name: food && food.name, afterSave: f => { Sheet.back(); onFood(fromMine(f)); } }));
         out.querySelector('#again').onclick = () => { out.innerHTML = ''; busy = false; start(); };
       } catch (e) {
         if (out.isConnected) out.innerHTML = `<div class="empty" style="padding:12px 4px">Couldn't reach the database. Check your internet and try again.</div>`;
@@ -930,10 +1034,15 @@
   // =====================================================================
   //  Food editor (My foods)
   // =====================================================================
+  let editorFill = null;   // a scanned product waiting to fill the food form
   function renderFoodEditor(pane, id, opts = {}) {
-    const f = id ? state.foods.find(x => x.id === id)
-      : { name: opts.name || '', e: '', unit: '100g', label: '1 serving', kcal: '', p: '', c: '', f: '', barcode: opts.barcode || '' };
+    const stored = id ? state.foods.find(x => x.id === id) : null;
+    let f = stored || { name: opts.name || '', e: '', unit: '100g', label: '1 serving', kcal: '', p: '', c: '', f: '', barcode: opts.barcode || '' };
+    const fill = editorFill; editorFill = null;
+    if (fill) f = { ...f, name: fill.name, e: fill.e, unit: fill.unit, label: fill.label, kcal: r1(fill.kcal), p: r1(fill.p), c: r1(fill.c), f: r1(fill.f), barcode: fill.barcode || f.barcode };
     pane.innerHTML = `
+      <button class="scanfill" id="scanFill">${itile('scan-barcode', 'var(--blue)', 'lg')}<div><b>${fill ? 'Filled from the barcode' : 'Scan the barcode to fill this in'}</b>
+        <span>${fill ? 'Check the numbers against the label, then save.' : 'Name and nutrition come straight from the product.'}</span></div>${fill ? `<span class="done-badge">${ic('circle-check')}</span>` : CHEV}</button>
       <div style="display:flex;gap:12px;align-items:end">
         <div style="width:74px"><label class="f">Icon</label><input id="ee" value="${esc(f.e || '')}" placeholder="🍽️" style="text-align:center;font-size:22px;padding:8px"></div>
         <div style="flex:1"><label class="f">Name</label><input id="en" value="${esc(f.name)}" autocomplete="off" placeholder="e.g. Tnuva cottage 5%"></div>
@@ -959,6 +1068,9 @@
       pane.querySelectorAll('#eu button').forEach(x => x.classList.toggle('on', x === b));
       pane.querySelector('#elWrap').style.display = unit === '100g' ? 'none' : '';
     });
+    pane.querySelector('#scanFill').onclick = () => Sheet.push('Scan to fill', p => renderScanner(p, { noCreate: true, onFood: food => {
+      editorFill = food; Sheet.back(); toast('Filled from the barcode'); vibrate(15);
+    } }));
     pane.querySelector('#es').onclick = () => {
       const name = pane.querySelector('#en').value.trim();
       if (!name) return toast('Give it a name');
@@ -968,7 +1080,7 @@
         kcal: v('#ek'), p: v('#ep'), c: v('#ec'), f: v('#ef'), barcode: pane.querySelector('#eb').value.replace(/\D/g, '') || undefined };
       if (!data.kcal) data.kcal = data.p * 4 + data.c * 4 + data.f * 9;
       let saved;
-      if (id) { Object.assign(f, data); saved = f; } else { saved = { id: uid(), ...data, lastUsed: Date.now() }; state.foods.push(saved); }
+      if (id) { saved = state.foods.find(x => x.id === id); Object.assign(saved, data); } else { saved = { id: uid(), ...data, lastUsed: Date.now() }; state.foods.push(saved); }
       save(); renderFoods(); toast('Saved');
       if (opts.afterSave) opts.afterSave(saved); else Sheet.close();
     };
@@ -1246,20 +1358,29 @@
   // =====================================================================
   //  FOOD tab
   // =====================================================================
-  let segment = 'meals', allCat = null;
+  let segment = 'meals', allCat = null, allFlt = null;
   function renderFoods() {
     $('#foodSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.seg === segment));
     const q = ($('#foodSearch2').value || '').trim().toLowerCase();
     if (segment === 'all') {
+      const chipsRow = filterChips(allFlt);
+      if (allFlt && !allCat) {
+        const F = FILTER[allFlt];
+        const list = DB.map((d, i) => [fromDb(d), i]).filter(([f, i]) => passes(f, allFlt) && (!q || dbMatch(DB[i], q)))
+          .sort((a, b) => F.score(b[0]) - F.score(a[0])).slice(0, 80);
+        $('#foodList').innerHTML = chipsRow + `<div class="section-label">${esc(F.label)} · best first</div><div class="list-card">` + list.map(([f, i]) => `
+          <button class="foodrow" data-db="${i}"><div class="left">${tile(f)}<div style="min-width:0"><div class="name">${esc(f.name)}</div><div class="sub">${foodSub(f)}</div>${macroBar(f)}</div></div>${CHEV}</button>`).join('') + '</div>';
+        return;
+      }
       if (!q && !allCat) {
-        $('#foodList').innerHTML = `<p class="hint" style="margin-top:4px">${DB.length} foods built in. Tap a category, or search above.</p><div class="catgrid stagger">` +
+        $('#foodList').innerHTML = chipsRow + `<p class="hint" style="margin-top:10px">${DB.length} foods built in. Tap a category or a filter, or search above.</p><div class="catgrid stagger">` +
           CATS.map(c => `<button class="catbtn" data-cat="${esc(c)}">${catIcon(c, 'lg')}<b>${esc(c)}</b><span>${DB.filter(d => d.cat === c).length} foods</span></button>`).join('') + '</div>';
         return;
       }
-      const list = DB.map((d, i) => [d, i]).filter(([d]) => (!allCat || d.cat === allCat) && (!q || dbMatch(d, q))).sort((a, b) => a[0].n.localeCompare(b[0].n));
-      $('#foodList').innerHTML = (allCat ? `<button class="chip" data-allback style="margin:4px 0 10px">${ic('chevron-left')}${esc(allCat)}</button>` : '') +
+      const list = DB.map((d, i) => [d, i]).filter(([d]) => (!allCat || d.cat === allCat) && (!q || dbMatch(d, q)) && passes(fromDb(d), allFlt)).sort((a, b) => a[0].n.localeCompare(b[0].n));
+      $('#foodList').innerHTML = chipsRow + (allCat ? `<button class="chip" data-allback style="margin:10px 0">${ic('chevron-left')}${esc(allCat)}</button>` : '') +
         `<div class="list-card">` + (list.length ? list.slice(0, 200).map(([d, i]) => `
-        <button class="foodrow" data-db="${i}"><div class="left">${tile({ name: d.n, e: d.e })}<div style="min-width:0"><div class="name">${esc(d.n)}</div><div class="sub">${foodSub(fromDb(d))}</div></div></div>${CHEV}</button>`).join('')
+        <button class="foodrow" data-db="${i}"><div class="left">${tile({ name: d.n, e: d.e })}<div style="min-width:0"><div class="name">${esc(d.n)}</div><div class="sub">${foodSub(fromDb(d))}</div>${macroBar(fromDb(d))}</div></div>${CHEV}</button>`).join('')
         : `<div class="empty" style="padding:14px 4px">No built-in food matches. Try the online search when adding food.</div>`) + `</div>`;
       return;
     }
@@ -1279,6 +1400,7 @@
   $('#foodSeg').onclick = e => { const b = e.target.closest('[data-seg]'); if (b) { segment = b.dataset.seg; renderFoods(); } };
   $('#foodSearch2').oninput = renderFoods;
   $('#foodList').onclick = e => {
+    const fb = e.target.closest('[data-flt]'); if (fb) { allFlt = allFlt === fb.dataset.flt ? null : fb.dataset.flt; renderFoods(); vibrate(8); return; }
     const c = e.target.closest('[data-cat]'); if (c) { allCat = c.dataset.cat; renderFoods(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (e.target.closest('[data-allback]')) { allCat = null; renderFoods(); return; }
     const dbb = e.target.closest('[data-db]'); if (dbb) return openDbFood(DB[+dbb.dataset.db]);
